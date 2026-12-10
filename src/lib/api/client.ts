@@ -11,7 +11,7 @@ export function apiUrl(
     directory: settings.resourceDir,
     ...query,
   });
-  return `${settings.serviceUrl}/api/v1${route}?${params}`;
+  return `/api/v1${route}?${params}`;
 }
 export async function api<T>(
   settings: Settings,
@@ -99,9 +99,7 @@ export function upload(
     xhr.onloadend = () => signal.removeEventListener("abort", abort);
     xhr.onerror = () =>
       reject(
-        Error(
-          "Cannot reach PDSE. Check its URL, Docker port mapping and allowed browser origin.",
-        ),
+        Error("Cannot reach PDSE. Check the VisualPanel server connection."),
       );
     xhr.onabort = () =>
       reject(new DOMException("Upload cancelled", "AbortError"));

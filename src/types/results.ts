@@ -27,6 +27,7 @@ export type Recording = {
   raw: unknown;
 };
 export type Settings = {
+  /** Server-owned backend identity for browser-state scoping, not a fetch target. */
   serviceUrl: string;
   resourceDir: string;
   device: "cpu" | "cuda";

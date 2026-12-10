@@ -148,7 +148,7 @@ async function mockPDSE(page: Page) {
     results: {} as Record<string, unknown>,
     floorReferences: [] as (typeof floorReference)[],
   };
-  await page.route("http://localhost:8000/api/v1/**", async (route) => {
+  await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url()),
       path = url.pathname,
       method = route.request().method();

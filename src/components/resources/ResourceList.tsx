@@ -1,7 +1,8 @@
 "use client";
 import type { Resource } from "@/types/resources";
 import type { Settings } from "@/types/results";
-import { fileSize, downloadUrl } from "@/lib/resources";
+import { fileSize } from "@/lib/resources";
+import { apiUrl } from "@/lib/api/client";
 import { ResourceActions } from "./ResourceActions";
 
 type Props = {
@@ -60,11 +61,7 @@ export function ResourceList({
           <div className="resource-card-controls">
             <a
               className="button-link"
-              href={downloadUrl(
-                item,
-                settings.serviceUrl,
-                settings.resourceDir,
-              )}
+              href={apiUrl(settings, "/resources/file", { path: item.path })}
             >
               Download
             </a>

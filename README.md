@@ -12,7 +12,7 @@ A dark React/Next.js workbench for 3D-PDSE keypoint playback, RGBD acquisition, 
 | `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
 | `/offline` | Choose and upload a photo folder or MKV, select Photo/Video, and submit CPU/CUDA inference |
 | `/resources` | Separate JSON, video, photo and masks views; upload, download, hide/restore, reference paths, or delete actual data |
-| `/settings` | Save service URL, resource directory, inference defaults, and viewer preferences |
+| `/settings` | Save resource directory, inference defaults, and viewer preferences |
 
 `/` redirects to `/keypoints-display`. Playback supports orbit/pan/zoom, camera presets, joint/body selection, confidence, frame stepping, seek, speed, JSON export, and PNG capture. It stops and returns to frame/time zero at the end.
 
@@ -43,6 +43,10 @@ npm ci
 npm run dev
 ```
 
+The browser sends PDSE requests to this Next.js application's `/api/v1/*` routes. Next.js forwards them to `PDSE_BACKEND_URL`, defaulting to `http://localhost:8000`. Set this server-side environment variable before starting Next.js when PDSE runs elsewhere, for example `PDSE_BACKEND_URL=http://192.168.1.20:8000 npm run dev`. Use an HTTP(S) origin without an API path, credentials, query, or fragment. Set the same value for production build and start. Browser preferences cannot override the upstream.
+
+API calls, uploads, downloads, RGB previews, job SSE and calibration SSE share this proxy. Request and response bodies stream without whole-file buffering. When accessing the server through an SSH tunnel, forward only the Next.js port: `ssh -N -L 3000:127.0.0.1:3000 user@server`. The Next.js server must be able to reach PDSE; the browser needs no separate backend tunnel or backend CORS configuration.
+
 Open <http://localhost:3000>. Run PDSE's optional HTTP service inside the existing SDK container in a separate terminal:
 
 ```bash
@@ -56,7 +60,7 @@ cmake --build build -j2
 PYTHONPATH=src python3 -m pdse serve --host 0.0.0.0 --port 8000
 ```
 
-Publish Docker port `127.0.0.1:8000:8000`. The default settings are `http://localhost:8000` and resource directory `outputs`. That directory is relative to the PDSE repository root, not the frontend. Absolute paths must be visible inside the backend container. The service creates `outputs/json`, `outputs/videos`, `outputs/photos`, `outputs/masks`, `outputs/calibrations` and `outputs/analyses` but does not move existing files. Move existing output files manually using the commands in the PDSE README.
+Publish Docker port `127.0.0.1:8000:8000` on the Next.js host for the default connection. Settings stores the resource directory, defaulting to `outputs`; the PDSE connection is configured on the server. That directory is relative to the PDSE repository root, not the frontend. Absolute paths must be visible inside the backend container. The service creates `outputs/json`, `outputs/videos`, `outputs/photos`, `outputs/masks`, `outputs/calibrations` and `outputs/analyses` but does not move existing files. Move existing output files manually using the commands in the PDSE README.
 
 For SDK installation, Docker configuration, allowed filesystem roots, CORS origins, and endpoint details, see [3D-PDSE README](../3D-PDSE/README.md). A normal color-only MKV is not an RGBD input; recording/inference require the actual SDK/container hardware configuration.
 
@@ -112,6 +116,8 @@ PDSE_TEST_URL=http://localhost:3000 npx playwright test --config playwright.exis
 ```
 
 `tests/calibration-parser.spec.ts` uses the same configuration and runs without a browser or frontend. Browser fixtures simulate API/SSE responses, including stream loss and navigation cleanup.
+
+`tests/proxy.spec.ts` also runs without a browser or service. It checks the actual proxy handlers with mocked upstream fetches and Web Streams: same-origin URLs, binary uploads/downloads, SSE delivery before EOF, stream/request cancellation, backend errors, download metadata, redirects, and browser-origin validation.
 
 ## Test reference
 

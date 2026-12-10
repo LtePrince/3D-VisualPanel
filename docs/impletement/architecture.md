@@ -2,13 +2,15 @@
 
 3D-VisualPanel uses React, TypeScript, Next.js App Router, and Tailwind CSS. npm manages dependencies and scripts. The structure follows the separation used in `personal-blog`: routes in `app`, domain components in `components`, shared types in `types`, and supporting code in `lib`, `hooks`, and `contexts`.
 
-The blog is an organizational reference only. Its page layouts, UI components, typography, colors, and visual design are not reused. The current UI is described in `docs/design/visual.md`.
+The blog is a reference for code organization and server-side API forwarding. Its page layouts, UI components, typography, colors, and visual design are not reused. The current UI is described in `docs/design/visual.md`.
 
 ## Current implementation
 
 The frontend now implements settings, backend resource enumeration, browser-local hiding/references, JSON playback, file management/deletion, camera calibration, RGBD recording controls, offline MKV upload/inference controls, and a four-stage single-photo surface Analysis workflow with masks, a calibrated back cloud, contours, and an estimated spinal surface line. The PDSE FastAPI boundary implements the corresponding resource and serialized job operations. `/` redirects to `/keypoints-display`; other routes are `/calibration`, `/recording`, `/offline`, `/analysis`, `/resources`, and `/settings`.
 
-`components/analysis/KeypointWorkbench` composes the existing scene, inspector and timeline. `components/resources` handles resource actions and job status, while `components/recording` and `components/offline` contain their respective forms. `lib/api/client` defines HTTP operations; `hooks/useResources` combines backend enumeration with browser-local references/hiding, and `hooks/useJobs` maintains service-session jobs from entry/completion snapshots and pushed progress. `lib/api/job-events` shares one SSE connection between these hooks. `SettingsContext` persists the resource directory and connection/inference/display defaults.
+`components/analysis/KeypointWorkbench` composes the existing scene, inspector and timeline. `components/resources` handles resource actions and job status, while `components/recording` and `components/offline` contain their respective forms. `lib/api/client` defines same-origin HTTP operations; `hooks/useResources` combines backend enumeration with browser-local references/hiding, and `hooks/useJobs` maintains service-session jobs from entry/completion snapshots and pushed progress. `lib/api/job-events` shares one SSE connection between these hooks. `SettingsContext` persists the resource directory and inference/display defaults. The root server layout supplies the deployment-owned backend identity, overriding old browser connection preferences while retaining service/directory storage scoping.
+
+Browser requests follow browser → Next.js `/api/v1/*` → PDSE. `app/api/v1/[...path]/route.ts` exposes GET, HEAD, POST and DELETE through `lib/server/pdse.ts`. The upstream comes exclusively from server-side `PDSE_BACKEND_URL` (default `http://localhost:8000`). The proxy preserves status, query parameters, download/range metadata, JSON and binary bodies, and SSE streams without buffering complete transfers. Client abort/cancellation propagates upstream. It validates the browser Origin against the incoming host before omitting browser Origin, cookies and credentials on the PDSE hop; backend CORS therefore does not depend on the browser's tunnel port. Upstream connection failures return 502. PDSE still owns endpoint validation, resource I/O, task execution and all algorithms. The root redirect is configured in `next.config.ts` before page rendering.
 
 `components/analysis/AnalysisPanel` owns the selected video/photo kind and separate source paths for each kind, initially Photo. `AnalysisSourceSelector` presents valid, visible sources and disabled masks/keypoint name selectors from the existing `useResources` hook. `lib/analysis/resources.ts` matches filename prefixes, selects the newest masks group, and prefers its paired keypoint reference; hidden, invalid or missing resources are excluded. JSON source metadata supports legacy result names. Selection is scoped to the current service/directory and uses the first available source when a selection disappears. The server route remains composition only.
 
@@ -25,7 +27,7 @@ src/
 ├── app/
 │   ├── layout.tsx                  # Root metadata/providers
 │   ├── globals.css                 # Current tokens and responsive layout
-│   ├── page.tsx                    # Redirect to /keypoints-display
+│   ├── api/v1/[...path]/route.ts    # Same-origin PDSE proxy entry
 │   ├── calibration/page.tsx
 │   ├── recording/page.tsx
 │   ├── offline/page.tsx
@@ -59,6 +61,7 @@ src/
 │   └── analysis.ts                 # Four-stage v2 manifests and geometry artifacts
 └── lib/
     ├── config.ts                   # Defaults and settings validation
+    ├── server/pdse.ts              # Server-owned upstream and streaming proxy
     ├── resources.ts                # Browser-local hiding/reference persistence
     ├── api/
     │   ├── client.ts               # Resource/task requests and transfers
@@ -84,7 +87,7 @@ Future RGB/live analysis, matched image overlays, generic metrics, and extended 
 
 | Module | Responsibility |
 | --- | --- |
-| `app` | Compose pages and route-level loading/error states. Keep rendering loops, data parsers, and transport lifecycles outside page files. |
+| `app` | Compose pages and route-level loading/error states; expose thin API handlers backed by the server transport helper. Keep rendering loops, data parsers, and transport lifecycles outside page files. |
 | `components` | Present domain data and expose interaction callbacks. Group by function rather than putting all components in one directory. |
 | `hooks` | Coordinate asynchronous operations and interactive lifecycles. Clean up playback timers, requests, and subscriptions when inputs change or views unmount. |
 | `contexts` | Share workspace selection only where several views need the same state. Keep large frame buffers, native rendering objects, and transient pointer state outside context. |
@@ -115,7 +118,7 @@ The feature document defines current scope: photo/MKV inference controls, record
 
 ## Current viewer behavior
 
-The bundled reference is a compact derivative of the actual 266-capture Femto Bolt CPU result: joint coordinates are rounded to two decimal places, orientation fields are omitted, and unavailable confidence is not invented. The original reference source is `3D-PDSE/outputs/femto-bolt-rgbd-20s-keypoints.json`. User-imported PDSE/reference JSON remains unmodified for export. Capture limits, service URL, resource directory and inference preferences now feed real HTTP operations.
+The bundled reference is a compact derivative of the actual 266-capture Femto Bolt CPU result: joint coordinates are rounded to two decimal places, orientation fields are omitted, and unavailable confidence is not invented. The original reference source is `3D-PDSE/outputs/femto-bolt-rgbd-20s-keypoints.json`. User-imported PDSE/reference JSON remains unmodified for export. Capture limits, resource directory and inference preferences feed real same-origin HTTP operations through the server-configured PDSE connection.
 
 Multiple loaded results share a scene scale, while switching preserves the closest capture time and joint name. Playback holds each capture until the next timestamp rather than assuming a fixed frame rate. Missing-body frames clear the scene. The viewer supports all bodies in a capture, confidence filtering, joint picking, and explicit source-camera units.
 
@@ -138,3 +141,5 @@ Recording and inference do not run in Next.js. PDSE owns USB, filesystem permiss
 ## Automated checks
 
 Frontend lint/type checks and parser/geometry tests validate source contracts; mocked browser/API tests validate UI interactions. The masks transfer test also invokes `python3` with the sibling `../3D-PDSE/src` on `PYTHONPATH`, so the full test suite requires both repositories in that layout. Use the existing-server Playwright configuration when service startup is owned by the user.
+
+Proxy tests invoke the real API handlers with mocked upstream fetch and Web Streams, covering binary integrity, incremental SSE, cancellation, HTTP errors, metadata, redirects, same-origin client URLs and Origin validation. They require neither a running service nor SDK/hardware access.

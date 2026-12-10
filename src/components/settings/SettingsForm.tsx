@@ -102,22 +102,11 @@ function SettingsFields({
             <span className="mono muted">02</span>
             <div>
               <h2>Service</h2>
-              <p>Connect to PDSE and choose its resource directory.</p>
+              <p>
+                Choose the resource directory on the connected PDSE service.
+              </p>
             </div>
           </div>
-          <label className="field-label">
-            PDSE service URL
-            <input
-              type="url"
-              value={draft.serviceUrl}
-              onChange={(e) => field("serviceUrl", e.target.value)}
-              required
-              placeholder="http://localhost:8000"
-            />
-            <small>
-              Use the host address published for the PDSE container.
-            </small>
-          </label>
           <label className="field-label section-note">
             Default resource directory
             <input
@@ -197,7 +186,7 @@ function SettingsFields({
           <button
             type="button"
             onClick={() => {
-              setDraft(DEFAULT_SETTINGS);
+              setDraft({ ...DEFAULT_SETTINGS, serviceUrl: initial.serviceUrl });
               setMessage("Defaults restored in the form. Save to apply.");
             }}
           >

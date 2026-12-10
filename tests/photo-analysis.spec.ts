@@ -298,7 +298,7 @@ async function setup(page: Page) {
       analysis_stages: state.manifest.stages,
     };
   }
-  await page.route("http://localhost:8000/**", async (route) => {
+  await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const endpoint = url.pathname.replace("/api/v1", "");
     if (endpoint === "/resources")

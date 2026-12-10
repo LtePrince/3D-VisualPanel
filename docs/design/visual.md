@@ -54,7 +54,7 @@ MKV selection is for server-side RGBD inference. Browser-native RGB playback, de
 
 Use the same application shell with a readable single-column form grouped by service, inference defaults, and display defaults. Settings are explicit rather than hidden in a modal.
 
-- Service: HTTP base URL and a backend resource directory, defaulting to `outputs` relative to the PDSE repository.
+- Service: a backend resource directory, defaulting to `outputs` relative to the PDSE repository. The application server manages the PDSE connection; do not expose an editable browser-side backend URL.
 - Inference defaults: CPU/CUDA selection, GPU index, SDK timeout, and an optional capture limit for smoke tests. The model path is managed by the backend, not an arbitrary browser-supplied filesystem path.
 - Display: point and edge visibility, grid visibility, and minimum confidence. Unknown confidence is preserved rather than assigned a level.
 - Save explicitly to browser local storage. Show a saved confirmation or storage failure. Restore defaults changes the form and still requires saving.

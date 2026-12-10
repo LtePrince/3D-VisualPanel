@@ -8,7 +8,7 @@ This document defines current features and future interaction goals. Synchronize
 
 ### Current Implementation Scope
 
-- Configure the PDSE service and resource directory, defaulting to its `outputs`. Discover JSON, RGBD video, complete photo folders, masks, saved floor references, and persisted photo-analysis runs through their backend endpoints.
+- Connect through the Next.js server's PDSE proxy and configure the resource directory, defaulting to backend `outputs`. The backend address is deployment configuration, not a browser preference. Discover JSON, RGBD video, complete photo folders, masks, saved floor references, and persisted photo-analysis runs through their backend endpoints.
 - Keypoints display lists existing skeleton JSON, supports references to backend-accessible JSON paths, and can open local files directly.
 - Play, seek, and step through keypoints; display 3D skeletons, joint coordinates, confidence, and validity; switch between multiple results.
 - Record RGBD MKV or capture interval photo sequences through PDSE, sharing an RGB preview with acquisition. A photo is a complete RGB/depth/IR/metadata folder.
@@ -169,7 +169,7 @@ Current views distinguish loading, service failure, active/stopping/completed/fa
 | Image overlays, 3D skeletons, curves, and playback interaction | 3D-VisualPanel |
 | Display coordinate transforms, browser preferences, hidden entries, and external path references | 3D-VisualPanel |
 
-The frontend invokes analysis through services provided by 3D-PDSE and can connect to its FastAPI wrapper. Both systems agree on tasks, sessions, frames, timestamps, coordinate systems, units, skeleton versions, and error states; the frontend uses these contracts for synchronized presentation.
+The browser calls same-origin Next.js API routes, which forward to the 3D-PDSE FastAPI service using a server-configured backend address. API operations, file transfers, previews and SSE use this path; SSH access requires only the frontend port. The proxy performs transport only, preserving original bodies and error statuses. Both systems agree on tasks, sessions, frames, timestamps, coordinate systems, units, skeleton versions, and error states; the frontend uses these contracts for synchronized presentation.
 
 The frontend and detection system are maintained in separate repositories and can run and evolve independently. Keypoint inference, skeletal fitting, and medical metric computation are not reimplemented in the frontend.
 

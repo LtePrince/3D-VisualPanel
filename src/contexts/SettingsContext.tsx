@@ -29,7 +29,13 @@ function snapshot() {
     return null;
   }
 }
-export function SettingsProvider({ children }: { children: ReactNode }) {
+export function SettingsProvider({
+  children,
+  serviceUrl,
+}: {
+  children: ReactNode;
+  serviceUrl: string;
+}) {
   const stored = useSyncExternalStore(subscribe, snapshot, () => null);
   const ready = useSyncExternalStore(
     subscribe,
@@ -39,14 +45,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const settings = useMemo(() => {
     try {
       return stored
-        ? validateSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(stored) })
-        : DEFAULT_SETTINGS;
+        ? validateSettings({
+            ...DEFAULT_SETTINGS,
+            ...JSON.parse(stored),
+            serviceUrl,
+          })
+        : { ...DEFAULT_SETTINGS, serviceUrl };
     } catch {
-      return DEFAULT_SETTINGS;
+      return { ...DEFAULT_SETTINGS, serviceUrl };
     }
-  }, [stored]);
+  }, [stored, serviceUrl]);
   function save(value: Settings) {
-    const valid = validateSettings(value);
+    const valid = validateSettings({ ...value, serviceUrl });
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(valid));
     window.dispatchEvent(new Event(CHANGE_EVENT));
   }
