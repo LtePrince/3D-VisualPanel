@@ -1,0 +1,124 @@
+# 3D-VisualPanel
+
+A dark React/Next.js workbench for 3D-PDSE keypoint playback, RGBD acquisition, offline inference, and resource management.
+
+## Pages
+
+| Route | Function |
+| --- | --- |
+| `/keypoints-display` | Discover skeleton JSON in the resource directory, open results, and inspect/play 3D keypoints |
+| `/analysis` | Select an inferred RGBD photo, inspect masks and a floor-aligned back-cloud candidate |
+| `/calibration` | Inspect live IMU and 3D depth points, calibrate a horizontal floor, and download n/p/d with millimetre units |
+| `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
+| `/offline` | Choose and upload a photo folder or MKV, select Photo/Video, and submit CPU/CUDA inference |
+| `/resources` | Separate JSON, video, photo and masks views; upload, download, hide/restore, reference paths, or delete actual data |
+| `/settings` | Save service URL, resource directory, inference defaults, and viewer preferences |
+
+`/` redirects to `/keypoints-display`. Playback supports orbit/pan/zoom, camera presets, joint/body selection, confidence, frame stepping, seek, speed, JSON export, and PNG capture. It stops and returns to frame/time zero at the end.
+
+Videos and photos share a fixed projection and millimeter scale. Each drawing surface fills the available height down to its bottom legend; their lower boundaries may differ. Extra height extends the visible area without changing scene scale or position. Opening files never recenters the skeleton or fits a new bounding box. Actual position differences and movement remain visible. Camera orbit, pan and zoom persist across file/mode switches; **Reset view** restores the common default. The camera optical center remains `[0,0,0]`.
+
+Keypoints display first uses the `floor_calibration` embedded in its JSON. For files without one, it defaults to the latest accepted reference in the configured resource directory. Skeletons, picking and inspector coordinates use the same right-handed rotation as the point-cloud preview: **+Y = -n (down)**, with the camera origin retained. The 250 mm grid is centered at the rotated `p` and lies at `Y = d` mm for a unit normal. The inspector identifies whether the reference came from the file or the latest saved calibration, with its camera serial, creation time and original n/p/d. **Refresh** also reloads saved references. A file's embedded reference takes priority even when a newer calibration exists or the service is unavailable. Without any reference, the viewer retains camera coordinates and the explicitly labeled, uncalibrated `Y=1200 mm` grid. JSON export preserves source joint positions and embedded metadata; preview rotation never rewrites the result.
+
+The source-panel **Videos / Photos** switch separates recording results from single-photo results using JSON `input_type` metadata. Photos render as static 3D skeletons with joint/body selection, coordinates, confidence, view controls and exports; no-body results remain inspectable. Photo mode has no playback timeline. Local imports and backend references select their matching mode automatically. A one-frame recording remains a video; official sample JSON without input-type metadata defaults to video. Use **Refresh** in the page heading to reload resource discovery, and the Resources page for file management.
+
+## Photo back-surface analysis
+
+**Analysis** appears immediately after **Keypoints display** in navigation. Its source card selects **Video** or **Photo** and lists valid, visible resources from the configured PDSE directory, including browser-local references. The first available resource is selected by default; each input type remembers its explicit selection while switching. The second row shows matched **Masks** and **Keypoints JSON** names in disabled, gray select boxes, without full paths. **Refresh files** reloads discovery; missing or hidden selections fall back to the first available source, or clear when none remain. Changing the service or resource directory resets the selection.
+
+Matching uses the original video filename stem or complete photo folder name followed by `-masks-` / `-keypoints-`. The newest valid, visible masks group is selected; its index's keypoint reference takes priority so repeated runs remain paired. If that referenced JSON is unavailable, the box shows no match instead of selecting another run. Without masks, the newest matching JSON is shown. Existing JSON source metadata also supports legacy names. Selection alone does not upload files or submit jobs.
+
+**Photo** is the initial input type. For a complete back-facing RGBD photo with matching inference results, **Analyze photo** submits an independent backend workflow. It verifies one tracked person, original frame/timestamp and camera-calibration association, then extracts a torso candidate and applies the saved floor reference. Video selection remains available but video analysis, frame selection and fusion are planned. Existing inference/keypoint/mask resources are reused without modification or another model run.
+
+The four workflow panels start collapsed. Opening an unprocessed stage shows **Not loaded**. During execution, stage entry opens the current panel and collapses the others; manual folding remains available. **Masks** displays the depth-aligned person map. **Calibrated back point cloud** shows green candidate points and gray remaining person points, **Back only**, **Show floor**, camera controls, n/p/d and quality, and a full-cloud JSON download. The preview shares the existing `+Y=-n` rotation; the camera origin remains fixed. Only display points are sampled. **Surface contours** and **Reference line & heatmap** are marked planned and do not report fake completion.
+
+Floor references prefer the snapshot embedded in keypoints, otherwise the latest accepted reference is frozen with an explicit fallback notice. The source camera pose must match; clothing and occlusion affect the visible surface. Results and input/calibration references are saved under backend `outputs/analyses`. Completed stages remain readable after failure/cancellation or a backend restart; saved runs reopen collapsed. Progress uses shared job SSE and action-triggered snapshots, without idle polling. **Cancel analysis** uses the existing serialized task controls. Rebuild backend target `pdse_k4a` for the offline projection entry and restart PDSE in the normal Microsoft SDK environment; do not launch the service through `orbbec-exec`. See [backend instructions](../3D-PDSE/README.md#photo-back-surface-analysis).
+
+## Run
+
+Use Node.js LTS (22.13+ or 24+) and npm:
+
+```bash
+npm ci
+npm run dev
+```
+
+Open <http://localhost:3000>. Run PDSE's optional HTTP service inside the existing SDK container in a separate terminal:
+
+```bash
+cd /workspace/3D-PDSE
+apt-get update
+apt-get install -y python3-pip
+python3 -m pip install --upgrade 'pip>=21.3,<25.1'
+python3 -m pip install -e '.[api]'
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+PYTHONPATH=src python3 -m pdse serve --host 0.0.0.0 --port 8000
+```
+
+Publish Docker port `127.0.0.1:8000:8000`. The default settings are `http://localhost:8000` and resource directory `outputs`. That directory is relative to the PDSE repository root, not the frontend. Absolute paths must be visible inside the backend container. The service creates `outputs/json`, `outputs/videos`, `outputs/photos`, `outputs/masks`, `outputs/calibrations` and `outputs/analyses` but does not move existing files. Move existing output files manually using the commands in the PDSE README.
+
+For SDK installation, Docker configuration, allowed filesystem roots, CORS origins, and endpoint details, see [3D-PDSE README](../3D-PDSE/README.md). A normal color-only MKV is not an RGBD input; recording/inference require the actual SDK/container hardware configuration. The new HTTP camera path must be validated in that container.
+
+The recording form and preview sit side by side on desktop and stack on narrow screens. Start recording to view live RGB at up to 5 Hz. Preview and MKV writing share one camera capture process; the saved RGBD streams use the selected capture rate. Missing/stale frames clear the preview, and stopping a job stops preview requests. Rebuild the PDSE native adapter (ABI 3) and restart the service to enable this capture path.
+
+**Photo mode** switches only the left-hand acquisition form, preserving the two-column layout and current color/depth selections. Set a photo name, **Capture interval** (0–300 seconds), **Photo count** (1–1000, default 1), color resolution and depth mode. After camera warmup the backend waits one interval before the first capture, then repeats at that interval using the same open camera. Each photo has a separate `outputs/photos/<name>_<color>_<depth>-<session-id>_0001/` directory, with numbering increasing for subsequent photos. Every folder contains `color.jpg`, `depth.raw`, `infrared.raw` and `metadata.json`. Jobs display captured/requested counts. **Stop photos** stops further acquisition and preserves complete photos. The last saved photo remains visible for 10 seconds after completion or stopping, then clears without deleting files. It is fetched once rather than polled. This extension needs only a backend restart when native ABI 3 is already built.
+
+The inference page has one upload row. **Input type** changes its native chooser: **Photo** selects one local photo folder, **Video** selects an MKV file. There is no manual path field on this page. The input-type and RGBD recording selectors occupy equal-width columns. The selected folder is transferred as one group, validated by PDSE, and saved in a new `outputs/photos/<name>/` directory. Required files are checked before upload; the backend also verifies image data and calibration before publication. Photo inference submits one frame. **Refresh files** refreshes resources. Resources exposes **Upload file** for JSON, videos, photos and masks; choosing **RGBD photos** enables the same photo-folder flow. ZIP is an internal transfer format; users choose their folder directly. Download exports a complete photo group as ZIP; hiding stays in browser state and explicit deletion removes the group.
+
+In Resources, **Masks** uses the same list actions and a folder chooser. Select one complete `source-masks-id` folder containing `index.json` and its indexed `frames/*.raw.zlib` files. The transfer limit is 512 MiB of data and 65,535 files; the backend verifies layout, decoded sizes, checksums and body-index mappings before publishing a new uniquely named masks group. Source and keypoint references inside the index are preserved. Download exports the whole group as ZIP. **Delete masks** confirms removal of that group's index and frames; it leaves the source and keypoint JSON intact. Hidden and external masks references remain browser-local. Restart the backend after updating this Python resource code; no native rebuild is needed.
+
+Tasks and resources are queried once on entry and once when a task finishes. A shared SSE connection supplies live progress and completion events, with one resynchronization after reconnection. Start/stop controls use their POST responses directly; there is no fixed job polling interval. Resource lists also refresh after uploads/deletion or explicit user actions. Edits made directly in the filesystem require Refresh or page re-entry. Restart the backend to expose `/api/v1/jobs/events` after updating this code. Live RGB preview requests remain separate and run only during active acquisition.
+
+## Camera calibration
+
+**Calibration** appears immediately before **RGBD recording** in navigation. Navigation labels stay on one line. All pages use the compact Keypoints-style heading: a small eyebrow above an 18px title and 12px description on the same baseline, wrapping when needed. Build PDSE's `pdse_k4a` and `pdse_geometry` targets in the existing container, then restart its backend in the normal Microsoft SDK environment. See the [backend calibration instructions](../3D-PDSE/README.md#imu-assisted-floor-calibration). There are no new npm dependencies. The container uses no display window for this workflow.
+
+Select **Start camera** to see current acceleration (m/s²), angular velocity (rad/s), timestamps, and camera tilt relative to gravity. The 3D view supports orbit, Shift-drag pan, wheel zoom, front/side/top presets and reset. Its initial zoom is reduced, and the first valid cloud, presets and **Reset view** fit the complete displayed scene while retaining the camera coordinate reference. Live updates preserve manual view adjustments. It displays a bounded cloud of up to 4,000 depth points, camera axes and the backend gravity direction. On desktop, the viewport aligns with the combined camera/IMU cards; calibration controls and saved results share the next row. Tilt compares camera default down (+Y) with gravity; it does not compare the optical axis.
+
+Fix the camera with a broad floor patch visible, then select **Calibrate floor (10 s)** and keep it stationary. Live data continues while PDSE fits the samples. An accepted result shows calibrated tilt, unit up normal `n`, point `p` in mm, `d` in mm, fit RMS, and accepted-frame count. The equation is `n dot x + d = 0`, with `d = -n dot p`. PDSE saves an immutable JSON file in the configured resource directory's `calibrations/` folder; **Download JSON** exports the last accepted attempt in the session. While that pose remains valid, the preview aligns **+Y with -n (down)** and rotates points, the grid and axes together. The display frame is right-handed, keeps the camera origin, and takes its horizontal heading from the camera; it does not provide a compass heading. For a unit normal the displayed floor lies at `Y = d` mm. Reset and presets keep this alignment. Original point data, n/p/d, tilt measurements and downloads retain depth-camera coordinates. If orientation no longer matches, the preview returns to camera coordinates and hides the saved grid. Failed windows show reasons without replacing the last accepted result.
+
+Stop the camera before recording. Leaving this page requests camera closure; a session expires after ten minutes. Disconnected or stale streams clear current values and points. Recalibrate after any camera movement, including translation. Live tilt assumes a stationary camera. Inference snapshots the latest accepted reference into new keypoint JSON; original model positions remain in depth-camera coordinates. Legacy results use the latest saved reference for preview, so their camera pose must match that calibration. Fit residuals do not establish absolute accuracy. Accepted files persist and remain discoverable after a backend restart, while session history is backend memory. Physical-camera acceptance remains separate from simulated tests.
+
+## File ownership and browser state
+
+- Resource enumeration, reading, uploads, camera recording, inference, and actual deletion run in PDSE.
+- **Remove from list** persists hidden resource IDs only in this browser. **Restore** makes them visible again.
+- External JSON, MKV, photo-folder and masks-folder references store backend-visible paths only in this browser. Adding a reference inspects the input without copying it or registering it on the backend.
+- **Delete file** shows the exact path and requires confirmation. The backend deletes that file, subject to allowed-root and active-job checks; references can refer to files outside `outputs`, so confirm the displayed path carefully.
+- Backend operations create no hidden/reference database. Browser metadata is scoped to service URL and resource directory. Job history is server memory only.
+- Local JSON files can also be opened without uploading. These in-memory imports are reopened after navigation/reload. Directory resources are discovered again automatically.
+
+## Verification
+
+```bash
+npm run lint
+npm run typecheck
+npm run build
+npx playwright install chromium
+npm test
+```
+
+Tests mock API calls in isolated browser contexts and use actual recording-result data for rendering. They cover resource discovery, time alignment, references/hiding, explicit delete requests, upload/inference/recording controls, settings, and mobile layouts. Backend tests separately exercise temporary files and simulated SDK processes. Neither replaces a real camera/service smoke test.
+
+`npm test` uses port 3010 by default. Set `PDSE_TEST_URL=http://localhost:3000` to reuse a running development server instead of starting another one. Set `PDSE_BROWSER_PATH` to reuse an existing Chromium executable. `npm run format` formats source and tests.
+
+To run calibration tests without starting/stopping a service, use an already running frontend:
+
+```bash
+PDSE_TEST_URL=http://localhost:3000 npx playwright test --config playwright.existing.config.ts tests/calibration.spec.ts
+```
+
+`tests/calibration-parser.spec.ts` uses the same configuration and runs without a browser or frontend. Browser fixtures simulate API/SSE responses, including stream loss and navigation cleanup; real camera acceptance remains separate.
+
+## Test reference
+
+Browser tests use `public/samples/femto-bolt-keypoints.json` as a reference fixture. The viewer provides local JSON import without a dedicated sample-loading action. It derives from the validated 266-capture Femto Bolt CPU recording (158 captures with bodies, 108 without). Positions are rounded to two decimal places and unused orientations omitted. Unavailable confidence is displayed as unknown; full user imports retain their original values for export.
+
+## Design
+
+- [Features](docs/design/features.md)
+- [Visual design](docs/design/visual.md)
+- [Architecture](docs/impletement/architecture.md)
+
+Inference, skeleton estimation, and analysis remain PDSE responsibilities. This frontend preserves identifiers, timestamps, quality, joint definitions, and camera-coordinate metadata.

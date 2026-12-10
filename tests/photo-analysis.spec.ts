@@ -1,0 +1,680 @@
+import { expect, test, type Page } from "@playwright/test";
+import type {
+  AnalysisManifest,
+  AnalysisStageId,
+  CloudPreview,
+  ContoursPreview,
+  HeightContours,
+  SpinalReference,
+} from "../src/types/analysis";
+import type { Job, Resource } from "../src/types/resources";
+import { floorReference } from "./fixtures/floor-reference";
+
+const root = "/workspace/3D-PDSE/outputs/";
+function resource(kind: Resource["kind"], name: string): Resource {
+  return {
+    id: name,
+    kind,
+    name,
+    path: root + (kind === "photo" ? "photos" : kind) + "/" + name,
+    valid: true,
+    error: null,
+    size: 1000,
+    modified: 100,
+  };
+}
+const photo = resource("photo", "back.v2");
+const keypoints = {
+  ...resource("json", "back.v2-keypoints-ab12cd34.json"),
+  input_type: "rgbd_photo",
+  source_file: photo.path,
+};
+const masks = {
+  ...resource("masks", "back.v2-masks-ab12cd34"),
+  input_type: "rgbd_photo",
+  source_file: photo.path,
+  keypoints_file: keypoints.path,
+};
+const runPath = root + "analyses/back.v2-analysis-ab12cd34";
+const cloud: CloudPreview = {
+  points_camera_mm: [
+    [0, 100, 700],
+    [100, 100, 700],
+    [200, 200, 800],
+  ],
+  points_mm: [
+    [0, 500, 500],
+    [100, 500, 500],
+    [200, 640, 520],
+  ],
+  back: [true, true, false],
+  floor_calibration: floorReference,
+  quality: {
+    body_points: 100,
+    back_points: 60,
+    roi_points: 70,
+    yaw_degrees: 2,
+    height_range_mm: [900, 1400],
+  },
+};
+
+const contours: ContoursPreview = {
+  position_unit: "mm",
+  floor_calibration: floorReference,
+  points_camera_mm: cloud.points_camera_mm,
+  height_lines: [
+    {
+      value_mm: 1000,
+      points_camera_mm: cloud.points_camera_mm,
+      points_shd_mm: [
+        [-100, 1000, -80],
+        [0, 1000, -70],
+        [100, 1000, -80],
+      ],
+    },
+  ],
+  depth_lines: [
+    {
+      value_mm: -80,
+      points_camera_mm: cloud.points_camera_mm,
+      points_shd_mm: [
+        [-80, 1000, -80],
+        [-100, 1100, -80],
+        [-80, 1200, -80],
+      ],
+    },
+  ],
+  quality: {
+    vertices: 100,
+    triangles: 150,
+    valid_sections: 55,
+    height_sections: 55,
+    depth_levels: 7,
+    depth_range_mm: [-100, -50],
+  },
+};
+const sections: HeightContours = {
+  interval_mm: 10,
+  profiles: [1000, 1100, 1200].map((height) => ({
+    height_mm: height,
+    segments: [
+      {
+        samples_sd_mm: [
+          [-100, -80],
+          [0, -70],
+          [100, -80],
+        ],
+        measured_spacing_mm: 5,
+      },
+    ],
+  })),
+};
+const spinalReference: SpinalReference = {
+  method: "multiscale-depth-curvature-dynamic-path.v1",
+  accepted: true,
+  rejection_reasons: [],
+  limitations:
+    "Unvalidated surface estimate. Clothing and occlusion affect this result.",
+  segments: [
+    [1000, 1100, 1200].map((height, index) => ({
+      point_camera_mm: cloud.points_camera_mm[index],
+      point_shd_mm: [30 + index * 5, height, -70],
+      interpolated: false,
+      evidence_strength: 2,
+    })),
+  ],
+  candidate_rows: [1000, 1100, 1200].map((height, index) => ({
+    height_mm: height,
+    candidates: [
+      {
+        height_mm: height,
+        lateral_mm: 30,
+        depth_mm: -70,
+        point_camera_mm: cloud.points_camera_mm[index],
+        evidence_strength: 2,
+        prominence_mm: 3,
+        curvature_per_mm: -0.02,
+      },
+    ],
+  })),
+  quality: {
+    supported_span_mm: 200,
+    coverage: 0.8,
+    observed_rows: 3,
+    interpolated_rows: 0,
+  },
+};
+
+async function setup(page: Page) {
+  const rgbJpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#3b4f65";
+    context.fillRect(0, 0, 320, 180);
+    context.fillStyle = "#a2b3c4";
+    context.fillRect(120, 30, 80, 140);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  await page.addInitScript(() => {
+    const streams = new Set<TestEventSource>();
+    class TestEventSource extends EventTarget {
+      static OPEN = 1;
+      readyState = 0;
+      onopen: ((event: Event) => void) | null = null;
+      onerror = null;
+      constructor(public url: string) {
+        super();
+        streams.add(this);
+        queueMicrotask(() => {
+          if (this.readyState !== 2) {
+            this.readyState = 1;
+            this.onopen?.(new Event("open"));
+          }
+        });
+      }
+      close() {
+        this.readyState = 2;
+        streams.delete(this);
+      }
+    }
+    window.EventSource = TestEventSource as unknown as typeof EventSource;
+    window.addEventListener("pdse:test:analysis", (event) => {
+      const { type, data } = (event as CustomEvent).detail;
+      for (const stream of streams)
+        stream.dispatchEvent(
+          new MessageEvent(type, { data: JSON.stringify(data) }),
+        );
+    });
+  });
+  const state: {
+    manifest: AnalysisManifest | null;
+    job: Job | null;
+    posts: unknown[];
+    artifacts: string[];
+    listReads: number;
+    items: Resource[];
+    rgbPaths: string[];
+    rgbMissing: boolean;
+    reference: SpinalReference;
+  } = {
+    manifest: null,
+    job: null,
+    posts: [],
+    artifacts: [],
+    listReads: 0,
+    items: [photo, masks, keypoints],
+    rgbPaths: [],
+    rgbMissing: false,
+    reference: spinalReference,
+  };
+  function advance(
+    status: "running" | "completed" | "cancelled" | "failed",
+    stage: AnalysisStageId,
+  ) {
+    const revision = (state.manifest?.revision ?? 0) + 1;
+    state.manifest = {
+      schema_version: "pdse.back-analysis.v2",
+      id: "1".repeat(32),
+      path: runPath,
+      created: 100,
+      revision,
+      status,
+      stage,
+      inputs: {
+        source: photo.path,
+        masks: masks.path,
+        keypoints: keypoints.path,
+      },
+      frame_id: 90,
+      timestamp_usec: 123456,
+      body_id: 7,
+      floor_calibration: {
+        ...floorReference,
+        selection: "embedded_in_keypoints",
+      },
+      warnings: [],
+      error:
+        status === "failed"
+          ? stage === "reference"
+            ? "Insufficient depth/curvature evidence"
+            : "Not enough connected back-surface points"
+          : null,
+      stages: Object.fromEntries(
+        (["masks", "back_cloud", "contours", "reference"] as const).map(
+          (id, index, ids) => {
+            const current = ids.indexOf(stage);
+            const stageStatus =
+              index < current
+                ? "completed"
+                : index === current
+                  ? status
+                  : "pending";
+            const artifacts = {
+              masks: ["mask-preview.json"],
+              back_cloud: ["cloud-preview.json", "cloud.json"],
+              contours: [
+                "contours-preview.json",
+                "height-contours.json",
+                "depth-contours.json",
+                "surface.json",
+              ],
+              reference: ["reference-line.json"],
+            }[id];
+            return [
+              id,
+              {
+                status: stageStatus,
+                artifacts:
+                  stageStatus === "completed" ||
+                  (id === "reference" && stageStatus === "failed")
+                    ? artifacts
+                    : [],
+              },
+            ];
+          },
+        ),
+      ) as AnalysisManifest["stages"],
+    };
+    state.job = {
+      id: state.manifest.id,
+      kind: "analysis",
+      status,
+      directory: root.slice(0, -1),
+      source_id: photo.id,
+      source_path: photo.path,
+      output_id: null,
+      captures_read: status === "completed" ? 1 : 0,
+      elapsed_seconds: 1,
+      error: state.manifest.error,
+      filename: "back.v2-analysis-ab12cd34",
+      created: 100,
+      duration: null,
+      analysis_path: runPath,
+      analysis_inputs: state.manifest.inputs,
+      analysis_revision: revision,
+      analysis_stage: stage,
+      analysis_stages: state.manifest.stages,
+    };
+  }
+  await page.route("http://localhost:8000/**", async (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.replace("/api/v1", "");
+    if (endpoint === "/resources")
+      return route.fulfill({ json: { directory: root, items: state.items } });
+    if (endpoint === "/jobs")
+      return route.fulfill({ json: state.job ? [state.job] : [] });
+    if (endpoint === "/analyses") {
+      state.listReads++;
+      return route.fulfill({
+        json: { items: state.manifest ? [state.manifest] : [] },
+      });
+    }
+    if (endpoint === "/jobs/analysis" && route.request().method() === "POST") {
+      state.posts.push(route.request().postDataJSON());
+      advance("running", "masks");
+      return route.fulfill({ status: 202, json: state.job });
+    }
+    if (endpoint.endsWith("/stop")) {
+      advance("cancelled", "back_cloud");
+      return route.fulfill({ json: state.job });
+    }
+    if (endpoint === "/resources/photo/preview") {
+      state.rgbPaths.push(url.searchParams.get("path")!);
+      return state.rgbMissing
+        ? route.fulfill({ status: 404, json: { detail: "RGB unavailable" } })
+        : route.fulfill({
+            contentType: "image/jpeg",
+            headers: { "Cache-Control": "no-store" },
+            body: Buffer.from(rgbJpeg, "base64"),
+          });
+    }
+    if (endpoint === "/analyses/file") {
+      const artifact = url.searchParams.get("artifact")!;
+      state.artifacts.push(artifact);
+      return route.fulfill({
+        json:
+          artifact === "mask-preview.json"
+            ? {
+                width: 2,
+                height: 2,
+                labels_base64: "AAD//w==",
+                selected_label: 0,
+                frame_id: 90,
+                body_id: 7,
+                target_pixels: 2,
+              }
+            : artifact === "contours-preview.json"
+              ? contours
+              : artifact === "height-contours.json"
+                ? sections
+                : artifact === "reference-line.json"
+                  ? state.reference
+                  : cloud,
+      });
+    }
+    return route.fulfill({
+      status: 404,
+      json: { detail: "Unexpected mocked endpoint: " + endpoint },
+    });
+  });
+  const push = async () =>
+    page.evaluate(
+      (job) =>
+        window.dispatchEvent(
+          new CustomEvent("pdse:test:analysis", {
+            detail: { type: "job-update", data: job },
+          }),
+        ),
+      state.job,
+    );
+  return { state, advance, push };
+}
+
+test("photo workflow shows staged results, keeps manual folds, and restores saved data without polling", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await page.goto("/analysis");
+  await expect(page.getByLabel("Input type")).toHaveValue("photo");
+  await expect(page.getByLabel("Masks", { exact: true })).toBeDisabled();
+  await expect(page.getByLabel("Masks", { exact: true })).toHaveCSS(
+    "color",
+    "rgb(148, 164, 178)",
+  );
+  await expect(page.getByLabel("Keypoints JSON")).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Analyze photo", exact: true }),
+  ).toBeEnabled();
+  const maskStage = page.getByRole("button", { name: /1\. Masks/ });
+  const cloudStage = page.getByRole("button", {
+    name: /2\. Calibrated back point cloud/,
+  });
+  await expect(maskStage).toHaveAttribute("aria-expanded", "false");
+  await expect(cloudStage).toHaveAttribute("aria-expanded", "false");
+  await maskStage.click();
+  await expect(
+    page.getByText("Not loaded. Start photo analysis to generate this result."),
+  ).toBeVisible();
+  expect(mock.state.artifacts).toEqual([]);
+  expect(mock.state.rgbPaths).toEqual([]);
+  await page
+    .getByRole("button", { name: "Analyze photo", exact: true })
+    .click();
+  await expect(maskStage).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByLabel("Input type")).toBeDisabled();
+  mock.advance("running", "back_cloud");
+  await mock.push();
+  await expect(cloudStage).toHaveAttribute("aria-expanded", "true");
+  await expect(maskStage).toHaveAttribute("aria-expanded", "false");
+  await maskStage.click();
+  await expect(
+    page.getByRole("img", { name: /Depth-aligned person mask/ }),
+  ).toBeVisible();
+  const rgb = page.getByRole("img", { name: "Original RGB photo" });
+  const mask = page.getByRole("img", { name: /Depth-aligned person mask/ });
+  await expect(rgb).toBeVisible();
+  await expect(rgb).toHaveJSProperty("naturalWidth", 320);
+  expect(mock.state.rgbPaths).toEqual([photo.path]);
+  const rgbBox = (await rgb.boundingBox())!;
+  const maskBox = (await mask.boundingBox())!;
+  expect(rgbBox.height).toBeLessThanOrEqual(220);
+  expect(rgbBox.width).toBeLessThanOrEqual(320);
+  expect(maskBox.y).toBe(rgbBox.y);
+  expect(maskBox.x).toBeGreaterThan(rgbBox.x + rgbBox.width);
+  mock.advance("running", "contours");
+  await mock.push();
+  const contourStage = page.getByRole("button", {
+    name: /3\. Surface contours/,
+  });
+  const referenceStage = page.getByRole("button", {
+    name: /4\. Estimated spinal surface line/,
+  });
+  await expect(contourStage).toHaveAttribute("aria-expanded", "true");
+  expect(mock.state.artifacts).not.toContain("contours-preview.json");
+  await expect(cloudStage).toHaveAttribute("aria-expanded", "false");
+  await cloudStage.click();
+  await expect(
+    page.getByRole("img", { name: /CALIBRATED BACK 3D point cloud/ }),
+  ).toBeVisible();
+  await expect(maskStage).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByText("60 / 100", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("900.0 – 1400.0 mm", { exact: true }),
+  ).toBeVisible();
+  const cloudPanel = page.getByRole("region", {
+    name: "Calibrated back cloud result",
+  });
+  await cloudPanel.getByLabel("Back only").check();
+  await expect(
+    cloudPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("2 display points");
+  await expect(
+    cloudPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("+Y = -n");
+  await expect(cloudPanel.getByLabel("Show floor")).toBeChecked();
+  await expect(
+    cloudPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("Saved floor grid");
+  await cloudPanel.getByLabel("Show floor").uncheck();
+  await expect(
+    cloudPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).not.toContainText("Saved floor grid");
+  await cloudPanel.getByLabel("Show floor").check();
+  mock.advance("running", "reference");
+  await mock.push();
+  await expect(referenceStage).toHaveAttribute("aria-expanded", "true");
+  await expect(contourStage).toHaveAttribute("aria-expanded", "false");
+  await contourStage.click();
+  const contourPanel = page.getByRole("region", {
+    name: "Surface contours result",
+  });
+  await expect(
+    contourPanel.getByRole("img", {
+      name: "Horizontal depth profile",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    contourPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("2 polylines");
+  await contourPanel.getByLabel("Depth contours", { exact: true }).uncheck();
+  await expect(
+    contourPanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("1 polylines");
+  await contourPanel.getByLabel("Profile height / mm").selectOption("1200");
+  await expect(referenceStage).toHaveAttribute("aria-expanded", "true");
+  await expect(contourStage).toHaveAttribute("aria-expanded", "true");
+  mock.advance("completed", "reference");
+  await mock.push();
+  const referencePanel = page.getByRole("region", {
+    name: "Spinal surface line result",
+  });
+  await expect(
+    referencePanel.getByText("ESTIMATED", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    referencePanel.getByRole("img", {
+      name: "Spinal surface path",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    referencePanel.getByText("80.0%", { exact: true }),
+  ).toBeVisible();
+  await referencePanel.getByLabel("Show candidates").check();
+  await expect(
+    referencePanel.getByTestId("point-cloud-coordinate-frame"),
+  ).toContainText("6 display points");
+  await expect(page.locator("main")).not.toContainText(/heatmap/i);
+  expect(mock.state.posts).toEqual([
+    {
+      path: photo.path,
+      masks_path: masks.path,
+      keypoints_path: keypoints.path,
+    },
+  ]);
+  await page.screenshot({
+    path: "/tmp/pdse-photo-analysis-desktop.png",
+    fullPage: true,
+  });
+  await page.reload();
+  await expect(
+    page.getByText("Photo analysis complete.", { exact: false }),
+  ).toBeVisible();
+  await expect(cloudStage).toHaveAttribute("aria-expanded", "false");
+  await cloudStage.click();
+  await expect(
+    page.getByRole("img", { name: /CALIBRATED BACK 3D point cloud/ }),
+  ).toBeVisible();
+  const before = mock.state.listReads;
+  await page.waitForTimeout(300);
+  expect(mock.state.listReads).toBe(before);
+});
+
+test("photo workflow cancellation preserves masks and unavailable inputs never submit a job", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  await page.goto("/analysis");
+  await page
+    .getByRole("button", { name: "Analyze photo", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Cancel analysis" }),
+  ).toBeVisible();
+  mock.advance("running", "back_cloud");
+  await mock.push();
+  await page.getByRole("button", { name: "Cancel analysis" }).click();
+  await expect(
+    page.getByText("This stage was cancelled.", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /1\. Masks/ }).click();
+  await expect(
+    page.getByRole("img", { name: /Depth-aligned person mask/ }),
+  ).toBeVisible();
+  mock.state.items = [photo, keypoints];
+  await page.getByRole("button", { name: "Refresh files" }).click();
+  await expect(
+    page.getByRole("button", { name: "Analyze photo", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByLabel("Masks", { exact: true })).toContainText(
+    "No matching masks",
+  );
+  expect(mock.state.posts).toHaveLength(1);
+  const heading = page.getByRole("heading", {
+    name: "Analysis workflow",
+    exact: true,
+  });
+  const photoOffset =
+    (await page
+      .getByRole("button", { name: "Analyze photo", exact: true })
+      .boundingBox())!.y - (await heading.boundingBox())!.y;
+  await page.getByLabel("Input type").selectOption("video");
+  const videoButton = page.getByRole("button", {
+    name: "Analyze video",
+    exact: true,
+  });
+  await expect(videoButton).toBeDisabled();
+  const videoOffset =
+    (await videoButton.boundingBox())!.y - (await heading.boundingBox())!.y;
+  expect(videoOffset).toBe(photoOffset);
+});
+
+test("photo workflow exposes rejection reasons and stays within a narrow viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = await setup(page);
+  await page.goto("/analysis");
+  await page
+    .getByRole("button", { name: "Analyze photo", exact: true })
+    .click();
+  mock.advance("failed", "back_cloud");
+  await mock.push();
+  await expect(
+    page.getByText("Not enough connected back-surface points", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /2\. Calibrated back point cloud/ }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(
+    page.getByRole("button", { name: "Analyze photo", exact: true }),
+  ).toBeEnabled();
+  mock.state.rgbMissing = true;
+  await page.getByRole("button", { name: /1\. Masks/ }).click();
+  await expect(
+    page.getByText("RGB preview unavailable.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("img", { name: /Depth-aligned person mask/ }),
+  ).toBeVisible();
+  mock.state.rgbMissing = false;
+  await page.getByRole("button", { name: "Retry RGB preview" }).click();
+  const rgb = page.getByRole("img", { name: "Original RGB photo" });
+  await expect(rgb).toHaveJSProperty("naturalWidth", 320);
+  const mask = page.getByRole("img", { name: /Depth-aligned person mask/ });
+  expect((await mask.boundingBox())!.y).toBeGreaterThan(
+    (await rgb.boundingBox())!.y + (await rgb.boundingBox())!.height,
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBeTruthy();
+});
+
+test("rejected spinal evidence keeps contours available and never renders a replacement centre line", async ({
+  page,
+}) => {
+  const mock = await setup(page);
+  mock.state.reference = {
+    ...spinalReference,
+    accepted: false,
+    segments: [],
+    rejection_reasons: ["Insufficient depth/curvature evidence"],
+    quality: {
+      supported_span_mm: 0,
+      coverage: 0,
+      observed_rows: 0,
+      interpolated_rows: 0,
+    },
+  };
+  await page.goto("/analysis");
+  await page
+    .getByRole("button", { name: "Analyze photo", exact: true })
+    .click();
+  mock.advance("failed", "reference");
+  await mock.push();
+  const referencePanel = page.getByRole("region", {
+    name: "Spinal surface line result",
+  });
+  await expect(
+    referencePanel.getByText("INSUFFICIENT EVIDENCE", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    referencePanel.getByRole("img", {
+      name: "Spinal surface path",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    referencePanel.getByText("Spinal surface path: no supported data.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await referencePanel.getByLabel("Show candidates").check();
+  await expect(
+    referencePanel.getByRole("img", {
+      name: "Spinal surface path",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /3\. Surface contours/ }).click();
+  await expect(
+    page.getByRole("region", { name: "Surface contours result" }),
+  ).toBeVisible();
+  expect(mock.state.artifacts).toContain("reference-line.json");
+  expect(mock.state.artifacts).toContain("height-contours.json");
+});

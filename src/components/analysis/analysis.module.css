@@ -1,0 +1,202 @@
+.field,
+.field select {
+  min-width: 0;
+}
+
+.field select:disabled {
+  color: var(--secondary);
+  -webkit-text-fill-color: var(--secondary);
+  opacity: 1;
+}
+
+.detail {
+  margin-top: 18px;
+}
+
+.stages {
+  margin-top: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.stage + .stage {
+  border-top: 1px solid var(--border);
+}
+
+.stageHeading {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.stageHeading > :last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.stageContent {
+  padding: 0 20px 20px;
+  min-width: 0;
+}
+
+.resultToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.resultToolbar label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.resultToolbar input {
+  width: auto;
+}
+
+.previewPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 320px));
+  justify-content: center;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.previewFigure {
+  min-width: 0;
+  margin: 0;
+}
+
+.previewMedia {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.previewMedia canvas,
+.previewMedia img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.previewMedia canvas {
+  image-rendering: pixelated;
+}
+
+.previewError {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  height: 100%;
+  padding: 12px;
+}
+
+.previewFigure figcaption {
+  margin-top: 10px;
+  text-align: center;
+}
+
+.previewMetadata {
+  text-align: center;
+}
+
+.coefficients {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 10px 16px;
+  font-size: 12px;
+}
+
+.coefficients dt {
+  color: var(--secondary);
+}
+
+.coefficients dd {
+  margin: 0;
+  font-family: var(--font-geist-mono), monospace;
+  overflow-wrap: anywhere;
+}
+
+.surfacePlots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.surfacePlot,
+.plotEmpty {
+  margin: 16px 0 0;
+  padding: 12px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.surfacePlot svg {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+}
+
+.surfacePlot text {
+  fill: var(--secondary);
+  font:
+    11px ui-monospace,
+    monospace;
+}
+
+.surfacePlot figcaption {
+  text-align: center;
+}
+
+.plotEmpty {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+
+.profileSelector {
+  max-width: 220px;
+  margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  .surfacePlots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .previewPair {
+    grid-template-columns: minmax(0, 320px);
+  }
+
+  .stageHeading {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .stageContent {
+    padding: 0 12px 16px;
+  }
+
+  .coefficients {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}

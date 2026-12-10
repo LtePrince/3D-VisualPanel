@@ -1,0 +1,52 @@
+import type { Point3 } from "../../types/results";
+
+export type SceneView = {
+  preset: "orbit" | "front" | "side" | "top";
+  yaw: number;
+  pitch: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+};
+export const DEFAULT_VIEW: SceneView = {
+  preset: "orbit",
+  yaw: -0.3,
+  pitch: 0.2,
+  zoom: 1,
+  panX: 0,
+  panY: 0,
+};
+export const GRID_STEP_MM = 250;
+export const GRID_Y_MM = 1200;
+export const CAMERA_ORIGIN: Point3 = [0, 0, 0];
+export const SCENE_TARGET: Point3 = [0, 200, 2000];
+const VIEW_WIDTH_MM = 3000,
+  VIEW_HEIGHT_MM = 2500;
+
+export function presetView(preset: SceneView["preset"]): SceneView {
+  if (preset === "orbit") return { ...DEFAULT_VIEW };
+  return {
+    ...DEFAULT_VIEW,
+    preset,
+    yaw: preset === "side" ? Math.PI / 2 : 0,
+    pitch: preset === "top" ? Math.PI / 2 : 0,
+  };
+}
+/** Fixed camera-space projection: loaded files and poses cannot change its reference or scale. */
+export function project(
+  p: Point3,
+  camera: SceneView,
+  width: number,
+  height: number,
+): [number, number] {
+  const [x, y, z] = p.map((v, k) => v - SCENE_TARGET[k]);
+  const rx = x * Math.cos(camera.yaw) + z * Math.sin(camera.yaw),
+    rz = -x * Math.sin(camera.yaw) + z * Math.cos(camera.yaw);
+  const ry = y * Math.cos(camera.pitch) - rz * Math.sin(camera.pitch),
+    scale =
+      Math.min(width / VIEW_WIDTH_MM, height / VIEW_HEIGHT_MM) * camera.zoom;
+  return [
+    width / 2 + rx * scale + camera.panX,
+    height / 2 + ry * scale + camera.panY,
+  ];
+}

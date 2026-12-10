@@ -1,0 +1,40 @@
+import type { FloorReference } from "./calibration";
+
+export type Point3 = [number, number, number];
+export type Body = {
+  id: number;
+  positions: Point3[];
+  confidence: (number | null)[];
+  validity: (boolean | null)[];
+};
+export type Frame = {
+  id: number;
+  timestampUs: number;
+  time: number;
+  status: string;
+  bodies: Body[];
+};
+export type Recording = {
+  id: string;
+  name: string;
+  kind: "video" | "photo";
+  jointNames: string[];
+  edges: [number, number][];
+  frames: Frame[];
+  coordinates: { frame: string; unit: string; scale: string };
+  model: string;
+  floorCalibration: FloorReference | null;
+  raw: unknown;
+};
+export type Settings = {
+  serviceUrl: string;
+  resourceDir: string;
+  device: "cpu" | "cuda";
+  gpuIndex: number;
+  timeoutMs: number;
+  maxFrames: number;
+  showPoints: boolean;
+  showBones: boolean;
+  showGrid: boolean;
+  minConfidence: number;
+};
