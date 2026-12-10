@@ -1,141 +1,200 @@
-# 3D-VisualPanel 功能设计
+# 3D-VisualPanel Functional Design
 
-## 1. 系统定位与目标
+## 1. Purpose and Goals
 
-3D-VisualPanel 是 3D-PDSE 的可视化前端，面向人体姿态检测、三维骨骼估计和医学相关研究原型的操作与观察场景。
+3D-VisualPanel is the visualization frontend for 3D-PDSE, supporting RGBD acquisition, keypoint inspection, floor calibration, and back-surface research workflows. Extended skeletal estimation and general pose/motion metrics remain future backend capabilities to be presented when available.
 
-前端应同步展示相机画面与对应的关键点识别结果，提供二维叠加、三维骨架、姿态指标和运动轨迹的查看能力，并支持实时分析与离线回放。本文定义功能与交互行为，不限定前端框架、渲染技术和通信协议的具体实现。
+This document defines current features and future interaction goals. Synchronized camera/keypoint overlays, real-time human analysis, and trajectory/metric dashboards remain planned. The [Chinese version](features_zh.md) is maintained alongside this document.
 
-### 当前实现范围
+### Current Implementation Scope
 
-当前围绕已验证的 Femto Bolt RGBD 录像和 K4ABT 关键点结果，提供完整的本地操作流程：
+- Configure the PDSE service and resource directory, defaulting to its `outputs`. Discover JSON, RGBD video, complete photo folders, masks, saved floor references, and persisted photo-analysis runs through their backend endpoints.
+- Keypoints display lists existing skeleton JSON, supports references to backend-accessible JSON paths, and can open local files directly.
+- Play, seek, and step through keypoints; display 3D skeletons, joint coordinates, confidence, and validity; switch between multiple results.
+- Record RGBD MKV or capture interval photo sequences through PDSE, sharing an RGB preview with acquisition. A photo is a complete RGB/depth/IR/metadata folder.
+- Upload or select RGBD videos/photos, invoke CPU/CUDA offline inference, inspect processed captures and separate mask output, and cancel inference.
+- Start/stop a calibration session, display IMU/depth points, request a stationary floor estimate, and inspect/download accepted backend results.
+- Analyze one inferred RGBD photo through Masks, Calibrated back point cloud, Surface contours, and Estimated spinal surface line stages, including rejection diagnostics and saved-run reopening.
+- Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations and analysis runs have dedicated discovery; they are not extra tabs in the generic Resources view.
+- Keep hidden entries and references in browser storage. PDSE stores no corresponding registry and performs actual resource I/O and deletion.
 
-- 设置 PDSE 服务地址与默认资源目录；默认读取 PDSE 仓库的 `outputs`，JSON 与视频分别存于 `json/`、`videos/`。
-- Keypoints display 枚举已有骨骼 JSON，支持添加后端可访问路径的 JSON 引用，也可直接打开本地文件。
-- 播放、定位和逐帧查看关键点，显示三维骨架、关节坐标、置信度与有效性，并支持多结果切换。
-- 通过后端录制 RGB、深度、IR 和标定信息组成的 MKV，支持定时录制与停止后保存。
-- 上传或选择已有 RGBD MKV，调用 CPU/CUDA 离线推理，查看已处理帧数、完成/失败状态并取消任务。
-- 管理 JSON 和视频：下载、从列表移出、恢复显示以及确认后删除实际文件。
-- 隐藏条目和外部 JSON 引用仅保存在浏览器本地；后端不存储这类列表记录，实际文件删除由后端执行。
+Pure RGB inference, recorded RGB/depth playback, calibrated 2D keypoint overlays, real-time human analysis, video surface analysis/fusion, extended skeletal displays, and general posture/trajectory/asymmetry metrics remain planned. Existing RGB previews and torso-coordinate surface plots do not imply those capabilities.
 
-原始 RGB/深度画面预览、标定后的二维叠加、单张 RGB/RGBD 提交、实时分析同步和指标曲线继续作为后续能力规划。相机与 SDK 的实际执行需在已配置的容器中验收。
+## 2. User Workflow
 
-## Implemented camera calibration
+Navigation follows the current UI: **Calibration**, **RGBD recording**, **RGBD inference**, **Keypoints display**, **Analysis**, **Resources**, and **Settings**. `/` redirects to `/keypoints-display`.
 
-Navigation places **Calibration** before **RGBD recording**. The page starts/stops one backend camera session and shows current acceleration, angular velocity, source timestamps and camera default-down (+Y) tilt relative to gravity. A 3D depth cloud supports orbit, pan, zoom and presets. A ten-second static calibration request yields backend quality/rejection feedback and, when accepted, `n`, `p` in mm, `d` in mm, calibrated tilt and a JSON download.
+Current workflow: configure service/resources → calibrate the fixed camera pose when a floor reference is needed → stop calibration → record/capture or upload RGBD data → offline inference → inspect keypoints/masks → optionally analyze one back-facing photo → inspect/download saved surface results. Opening an existing local keypoint JSON requires no backend. Source selection alone does not submit work.
 
-Calibration cannot overlap recording, photography or inference. Leaving the page requests camera closure. Stream loss clears live readings and points, and a changed orientation hides the accepted floor grid. Accepted files are saved by PDSE, independent of browser preferences. The frontend does not generate plane coefficients or automatically transform skeleton data. Container compilation, physical-camera acceptance and independent accuracy measurement remain separate validation stages.
+The following end-to-end workflow remains a goal for future RGB and real-time extensions:
 
-## Implemented Analysis source selection
+1. Connect to the 3D-PDSE service and inspect available devices, input types, and analysis capabilities.
+2. Select the RGB or RGBD path, open a live camera, or submit offline images, videos, or RGBD recordings.
+3. Check images, device status, and required data conditions; select analysis features and start a task or session.
+4. View original images, 2D keypoints, 3D skeletons, posture states, and relevant metrics synchronously.
+5. End acquisition or analysis, replay specific frames and time intervals, and inspect or export results.
 
-An **Analysis** navigation entry follows **Keypoints display**. The `/analysis` page selects an existing RGBD video or complete RGBD photo folder through the shared resource list, initially Photo. It respects browser-local hiding and references, excludes invalid resources, and remembers each input type's selection while switching. Disabled gray select boxes show matched masks and keypoint JSON names, without full paths. Matching selects the newest masks group and its paired JSON, or the newest source-matching JSON when no masks exist. Missing paired resources remain explicitly unmatched. Refresh, loading, empty and connection-error states use the existing resource API and event subscription. Selecting a source performs no upload, inference or analysis request.
+Current input is one source at a time. Keypoints display supports selection among multiple bodies returned by inference; photo back-surface analysis requires exactly one unambiguous tracked person. Extended skeleton structures and multi-person surface workflows remain planned.
 
-**Analysis workflow** uses the same action-row placement for Photo and Video. **Analyze photo** starts four independent stages: Masks, Calibrated back point cloud, Surface contours, and Estimated spinal surface line. **Cancel analysis** stops the job; **Analyze video** remains disabled. Panels start collapsed, open on stage entry and retain manual folds within a stage. Completed results remain accessible after later rejection/cancellation. Masks displays compact, centred original-RGB and depth-aligned mask previews. The cloud offers a saved floor visible by default, back-only display, coefficients and download. Contours shows height/depth polylines, a selectable horizontal depth profile and torso-coordinate depth curves. The spinal stage shows a depth/curvature-supported path, optional candidate points, observed/interpolated counts, supported span and download. Rejected evidence is labelled explicitly and never replaced by a centre line. The frontend only draws backend results. New manifests use four-stage v2; old two-stage records are intentionally unsupported. Video selection/fusion and asymmetry analysis remain planned. Anatomical accuracy requires independent validation beyond synthetic and mocked tests.
+## 3. Input and Session Management
 
-## Implemented masks resource management
+### 3.1 Current Acquisition and Inference
 
-Resources includes a separate **Masks** view with folder upload, whole-group ZIP download, browser-local hiding/restoring and external folder references, and confirmed group deletion. Upload validates the complete index/frame layout and backend checksums before publishing a unique group. Deletion preserves the source video/photo and keypoint JSON. Masks remain separate from keypoint files and reuse the existing resource API and refresh lifecycle.
+- Switch recording controls between video and interval photography without starting/stopping a task. Share color/depth selections, validate depth/FPS combinations, and show captured/requested photo counts.
+- Preview RGB during acquisition; after a photo sequence, show its last saved RGB image until the backend preview deadline. Missing/stale frames clear the preview.
+- Select Photo/Video on RGBD inference. Upload one complete photo folder or MKV, or select a valid existing resource. Photo inference processes one frame; transfer percentages and inference capture counts remain separate.
+- Show task progress through shared job SSE, with snapshots on entry, reconnect, completion, and explicit actions rather than fixed job polling. Recording, photography, inference, calibration, and surface analysis share backend task exclusion.
 
-## 2. 使用流程
+### 3.2 Current Floor Calibration
 
-当前流程：设置服务与资源目录 → 录制/上传 RGBD MKV，或打开已有 JSON → 离线推理 → 三维关键点播放与质量查看 → 资源管理和导出。以下保留完整功能规划。
+Start/stop one backend camera session and show acceleration, angular velocity, source timestamps, camera default-down (+Y) tilt relative to gravity, and sampled depth points. A ten-second static request returns backend quality/rejection feedback and, if accepted, an up-facing normal `n`, point `p` in mm, `d` in mm, calibrated tilt, and a JSON download.
 
-1. 连接 3D-PDSE 服务，查看可用设备、输入类型和分析能力。
-2. 选择 RGB 或 RGBD 路径，打开实时相机，或提交离线图像、视频及 RGBD 记录。
-3. 检查画面、设备状态和必要的数据条件，选择分析功能后启动任务或会话。
-4. 同步查看原始画面、二维关键点、三维骨架、姿态状态和相关指标。
-5. 结束采集或分析，回放指定帧及时间区间，查看和导出结果。
+Leaving the page requests camera closure. Stream loss clears live readings and points; orientation mismatch hides the accepted floor grid. PDSE saves accepted references independently of browser preferences. The frontend displays coefficients and rotates preview coordinates; it does not fit planes or modify original skeleton data. Recalibrate after any camera movement, including translation, which the live tilt check cannot detect.
 
-初始范围以单人、单相机或单组 RGBD 数据为主，界面预留多人结果和扩展骨架的展示能力。
+### 3.3 Planned Session Extensions
 
-## 3. 输入与会话管理
+- Show backend connectivity, available features, and unsupported capabilities, avoiding controls that suggest unavailable operations can be executed.
+- Support selection of RGB and RGBD input paths, distinguishing live acquisition, offline images, and offline videos or recordings.
+- Show available cameras and connection states; provide operations to open cameras, start analysis, stop analysis, and end sessions.
+- For RGBD inputs, show whether color and depth are available and correspond, and whether calibration information meets the analysis requirements.
+- Submit offline tasks, display progress and completion states, support cancellation, and explain failures.
+- Clearly distinguish previewing, acquiring, analyzing, and replaying states.
 
-- 展示后端连接状态、可用功能和不支持的能力，避免显示无法执行的操作。
-- 选择 RGB、RGBD 输入方式，区分实时采集、离线图像和离线视频或记录。
-- 展示可用相机及连接状态，提供打开、开始分析、停止分析和结束会话等操作。
-- 对 RGBD 输入展示彩色与深度数据是否可用、是否匹配，以及标定信息是否满足分析要求。
-- 提交离线任务后，展示进度、完成情况、取消操作和失败原因。
-- 明确正在预览、正在采集、正在分析和正在回放等状态，防止混淆。
+## 4. Synchronized Images and Detection Results
 
-## 4. 同步画面与识别结果
+### 4.1 Image Display
 
-### 4.1 画面展示
+Current image views are the acquisition RGB preview, the last captured photo preview, and the original RGB photo beside its depth-aligned person mask in an expanded completed Analysis stage. RGB and mask images use different coordinate systems and are not overlaid. Video/photo keypoint inspection is a 3D result view, not original-image playback. The following synchronized overlays and depth-image views remain planned.
 
-- 展示实时或离线彩色画面，并可叠加人体范围、关键点名称、关键点位置和骨架连线。
-- 支持控制关键点、连线、标签和质量标记的显示。
-- RGBD 场景可查看深度预览；深度预览与实际深度测量数据应有明确区分。
-- 显示输入来源、画面时间及必要的帧信息，便于定位观察结果。
+- Show live or offline color images with optional person boundaries, keypoint names and positions, and skeleton connections.
+- Provide visibility controls for keypoints, connections, labels, and quality markers.
+- Support depth previews for RGBD scenes. Clearly distinguish visual depth previews from actual depth measurements.
+- Show the input source, image time, and necessary frame information for locating observations.
 
-### 4.2 同步规则
+### 4.2 Synchronization Rules
 
-- 根据后端提供的会话、帧标识与采集时间，将画面和对应关键点、骨架及指标关联展示。
-- 叠加结果必须与当前画面对应；结果尚未到达时显示等待或无结果状态。
-- 三维视图、指标面板和轨迹游标跟随当前选中的帧或时间位置更新。
-- 当分析速度低于采集速度时，明确展示分析延迟或丢帧状态；历史结果不可冒充当前画面的结果。
-- 暂停观察或离线定位时，应能冻结对应画面及分析结果；是否继续采集需有明确状态提示。
-- 断线、停止或数据中断后，不应将遗留骨架显示为仍在实时更新。
+Current playback follows keypoint capture timestamps. Photo analysis checks original frame identity and backend input association, while live calibration has its own timestamped stream. The following rules also govern future live pose and media synchronization; those workflows are not implemented merely because live acquisition/calibration exists.
 
-## 5. 二维与三维骨架可视化
+- Associate images, keypoints, skeletons, and metrics using backend-provided task/session identities, frame identities, and acquisition timestamps.
+- Overlaid results must correspond to the displayed frame. If results have not arrived, show a waiting or no-result state.
+- The 3D view, metric panels, and trajectory cursors follow the selected frame or time position.
+- When analysis is slower than acquisition, show analysis latency or dropped-frame states explicitly. Historical results must not appear to describe the current image.
+- Paused inspection or offline seeking can freeze the corresponding image and analysis results. Clearly indicate whether acquisition continues.
+- After disconnection, stopping, or data interruption, do not display a retained skeleton as though it were still updating live.
 
-- 二维视图展示关键点和骨架与原图的对应关系，支持放大查看局部位置。
-- 三维视图展示头颈、躯干、骨盆和四肢构成的人体骨架，支持旋转、缩放、平移及视角复位。
-- 提供正面、侧面和背面等常用观察方向，显示坐标轴和空间方向。
-- 标明三维结果的坐标系、单位和尺度状态，区分人体相对位置与相机或场景中的位置。
-- 展示关键点名称、坐标及质量信息，可选择单个关键点或身体节段查看详情。
-- 对缺失、低置信度、补全和模型推断的点或结构提供可辨认的显示样式与图例。
-- 支持展示后端输出的扩展关节、骨盆方向、躯干轴线及脊柱参考线等结构，并可切换显示。
-- 骨架定义、左右侧语义及连接关系以系统输出约定为准，不由界面自行猜测。
+## 5. 2D and 3D Skeleton Visualization
 
-## 6. 姿态与运动分析展示
+Current Keypoints display provides timestamp-based video-result playback and static photo-result inspection, body/joint selection, confidence/validity, orbit/pan/zoom, front/side/top presets, JSON export, and viewport PNG export. Missing-body frames clear the skeleton.
 
-- 展示姿态或动作状态、关节角度、身体对齐指标和可用的弯曲程度指标。
-- 每项指标展示名称、数值、单位和有效状态，并可查看定义、参考平面及适用条件。
-- 对不可计算的指标显示具体原因，例如关键点缺失、姿势不满足要求或深度无效。
-- 将相关身体节段与指标联动高亮，帮助理解测量对象。
-- 支持查看关键点运动轨迹和指标随时间变化的曲线，并选择分析时间区间。
-- 展示选定区间的有效数据比例、最大活动幅度等后端已提供的统计结果。
-- 体表姿态、模型估计骨骼和经过验证的医学指标需有清晰名称与来源说明；界面不自行生成诊断或将研究指标改名为临床指标。
+Prefer the floor reference embedded in the loaded JSON; otherwise use the newest saved accepted reference with a labelled pose-match warning. Drawing, picking, and Inspector coordinates use the same floor-aligned rotation with +Y opposite `n`, the camera origin retained, and the grid centered at rotated `p` at Y=`d` for a unit normal. Without a reference, retain depth-camera coordinates and the explicitly uncalibrated Y=1200 mm grid. Export preserves the original model positions and embedded reference.
 
-## 7. 回放、记录与导出
+The following requirements cover both current 3D inspection and future 2D, back-view preset, body-segment, and extended-skeleton displays:
 
-- 打开已完成任务或已保存会话，恢复画面、骨架、指标和时间轴之间的对应关系。
-- 视频与 RGBD 记录支持播放、暂停、定位、逐帧查看和播放速度调整。
-- 选择某帧或某段时间后，同步更新画面、三维视图、指标详情和曲线位置。
-- 支持保存观察截图、导出后端提供的关键点、轨迹与指标结果，并保留任务和时间信息。
-- 允许查看运行配置、模型版本、骨架定义和数据质量信息，便于比较与复现。
-- 原始图像或深度记录的保存由会话设置和后端能力决定，前端明确展示是否正在记录、保存位置或可下载状态。
+- The 2D view shows how keypoints and skeletons correspond to the original image, with zoom for local inspection.
+- The 3D view shows the head and neck, torso, pelvis, and limbs, supporting rotation, zoom, pan, and view reset.
+- Provide common front, side, and back views, with coordinate axes and spatial directions.
+- Identify the coordinate system, units, and scale status of 3D results, distinguishing body-relative positions from camera or scene positions.
+- Show keypoint names, coordinates, and quality information; allow selection of individual keypoints or body segments for details.
+- Give missing, low-confidence, completed, and model-estimated points or structures distinguishable styles and legends.
+- Support visibility controls for backend-provided extended joints, pelvic orientation, trunk axes, spinal reference lines, and related structures.
+- Skeleton definitions, left/right semantics, and connections follow system output conventions rather than frontend guesses.
 
-## 8. 状态反馈与异常处理
+## 6. Surface Analysis and Planned Pose Metrics
 
-- 展示服务与设备连接、采集状态、任务进度及会话状态。
-- 展示可用的采集帧率、分析帧率、结果延迟和有效检测情况，区分采集与推理性能。
-- 明确提示无人、人体超出视野、遮挡、低质量结果和 RGBD 数据缺失等问题。
-- 对服务不可达、相机断连、输入不支持和任务失败提供可理解的原因及可执行的恢复入口。
-- 连接恢复或切换输入后，清理或隔离旧会话结果，避免不同会话混用。
-- 对耗时操作提供进行中状态，并在后端支持时允许取消。
+### 6.1 Current Photo Surface Workflow
 
-## 9. 与 3D-PDSE 的职责边界
+Analysis is a core research workflow. Its source card selects an existing RGBD video or complete photo folder, initially Photo, through the shared resource list. It respects hiding/references, excludes invalid resources, and remembers each type's selection. Disabled gray selectors show matched masks/keypoint filenames. Matching prefers the newest masks group and its paired JSON; unavailable pairs stay unmatched. Refresh and source selection do not start inference or analysis. **Analyze video** remains disabled.
 
-| 功能 | 负责系统 |
+**Analyze photo** starts four sequential backend stages:
+
+| Stage | Frontend presentation |
 | --- | --- |
-| 设备采集、输入校验与标定信息处理 | 3D-PDSE |
-| 关键点识别、姿态识别和骨骼估计 | 3D-PDSE |
-| 轨迹、角度、弯曲指标及分析质量计算 | 3D-PDSE |
-| 任务与会话分析结果、原始记录管理 | 3D-PDSE |
-| 输入选择、任务操作和运行状态展示 | 3D-VisualPanel |
-| 画面叠加、三维骨架、曲线和回放交互 | 3D-VisualPanel |
+| Masks | Original RGB and depth-aligned selected-person mask, with source/frame/body association |
+| Calibrated back point cloud | Visible back candidate and remaining person points, Back only/Show floor controls, frozen floor n/p/d, quality, and full-cloud download |
+| Surface contours | Height/depth polylines, a selectable horizontal depth profile, and torso-coordinate depth plots |
+| Estimated spinal surface line | Depth/curvature-supported segments, optional candidates, coverage and observed/interpolated counts, rejection diagnostics, and JSON download |
 
-前端通过 3D-PDSE 提供的服务调用分析能力，可对接其 FastAPI 包装。双方约定任务、会话、帧、时间戳、坐标系、单位、骨架版本和错误状态；前端依据这些信息完成同步展示。
+Panels start collapsed, open on stage entry, and allow manual folding. Cancel analysis uses the shared task controls. Earlier completed results remain accessible after later rejection/failure/cancellation. Saved four-stage v2 manifests reopen after service restart; old two-stage records are unsupported. Stage artifacts load on expansion, and input controls lock during the selected analysis.
 
-前端与识别系统在独立仓库维护，可分别运行和迭代。关键点推断、骨骼拟合和医学相关指标计算不在前端重复实现。
+PDSE validates the complete photo, matched masks/keypoints, original frame/timestamp, camera-calibration identity, reliable torso joints, back-facing pose, and one unambiguous person. It freezes the keypoints' embedded floor reference, or a labelled latest-reference fallback, and generates the geometry and line estimate. The frontend only presents these results; it does not fit or complete the measured surface.
 
-## 10. 功能验收要点
+The surface line estimates visible depth structure rather than vertebral anatomy. Show clothing, occlusion, pose-match, coverage, and interpolation limitations. Insufficient evidence yields explicit rejection with no center-line fallback. Video frame selection/fusion, asymmetry, and anatomical accuracy validation remain future work.
 
-当前以资源目录读取、JSON 播放、RGBD 录制、上传与离线推理、文件管理和设置持久化验收。隐藏与路径引用必须仅影响当前浏览器，实际删除必须在确认后由后端完成；SDK、服务不可达、输入无深度、录制失败和推理失败需有明确反馈。其余完整规划按后续阶段验收。
+### 6.2 Planned Posture and Motion Metrics
 
-- 可通过界面启动 RGB 与 RGBD 两类分析，并明确显示输入与运行状态。
-- 实时或离线画面与关键点叠加对应同一帧，三维骨架和指标同步更新。
-- 可查看关键点、骨架、扩展结构及其质量信息，并区分缺失与推断结果。
-- 可回放记录、定位指定帧或时间区间，并查看对应轨迹与指标。
-- 分析延迟、无检测结果和设备或服务中断均有明确反馈，旧结果不会被误认为当前结果。
-- 可导出系统提供的分析结果，并保留必要的来源和时间信息。
+- Show posture or action states, joint angles, body-alignment metrics, and available bending metrics.
+- Each metric shows its name, value, units, and validity, with access to its definition, reference plane, and applicability.
+- Explain why unavailable metrics cannot be computed, such as missing keypoints, unsuitable posture, or invalid depth.
+- Highlight relevant body segments together with metrics to clarify what is being measured.
+- Support keypoint trajectories, time-varying metric curves, and selection of analysis intervals.
+- Show backend-provided interval statistics such as the proportion of valid data and maximum range of motion.
+- Clearly name and identify the provenance of surface posture, model-estimated skeletal results, and validated medical metrics. The interface does not generate diagnoses or rename research metrics as clinical metrics.
+
+## 7. Playback, Recording, and Export
+
+Current playback controls operate on keypoint JSON timestamps, not recorded RGB/depth media. Photo results are static; live acquisition is controlled separately. JSON export preserves source data, and PNG export captures the 3D viewport. Surface artifacts are downloaded from PDSE. Local JSON imports are in memory and must be reopened after navigation/reload.
+
+Resources has separate JSON, video, photo, and masks views. Photo/masks uploads select complete folders; downloads return whole-group ZIPs. Remove from list, restore, and external references affect browser storage only. Confirmed deletion calls PDSE with the exact file/group path. Deleting masks preserves source and keypoints. Calibration and analysis discovery use dedicated endpoints rather than extra resource tabs.
+
+Saved synchronized media sessions, interval metric export, and the remaining media-playback requirements below are future extensions:
+
+- Open completed tasks or saved sessions and restore the correspondence among images, skeletons, metrics, and timelines.
+- Support play, pause, seek, frame stepping, and playback-speed adjustment for videos and RGBD recordings.
+- Selecting a frame or interval synchronously updates images, the 3D view, metric details, and curve positions.
+- Support saving inspection screenshots and exporting backend-provided keypoints, trajectories, and metrics while retaining task and timing information.
+- Allow inspection of execution configuration, model versions, skeleton definitions, and data quality for comparison and reproducibility.
+- Raw image or depth recording depends on session settings and backend capabilities. The frontend clearly shows whether recording is active and where data is saved or available for download.
+
+## 8. Status Feedback and Error Handling
+
+Current views distinguish loading, service failure, active/stopping/completed/failed/cancelled jobs, no body, missing depth, stale calibration data, and rejected surface evidence. They show processed captures, acquisition/photo counts, and backend quality where available. Live pose-analysis frame rate, latency, and trajectory discontinuity feedback remain planned.
+
+- Show service and device connectivity, acquisition status, task progress, and session states.
+- Show available acquisition and analysis frame rates, result latency, and valid detections, distinguishing acquisition performance from inference performance.
+- Explicitly report no person, a person outside the field of view, occlusion, low-quality results, and missing RGBD data.
+- Explain service unavailability, camera disconnection, unsupported inputs, and task failures in understandable terms, with actionable recovery controls.
+- After reconnection or input changes, clear or isolate old session results to prevent cross-session mixing.
+- Show progress for lengthy operations and support cancellation where the backend permits it.
+
+## 9. Responsibility Boundary with 3D-PDSE
+
+| Feature | Responsible system |
+| --- | --- |
+| Device acquisition, input validation, and calibration information handling | 3D-PDSE |
+| Body masks, depth projection, back-surface extraction, contours, surface-line estimation, and analysis quality | 3D-PDSE |
+| Keypoint detection, pose recognition, and skeletal estimation | 3D-PDSE |
+| Trajectory, angle, and bending-metric computation and analysis quality assessment | 3D-PDSE |
+| Task/session analysis results and raw recording management | 3D-PDSE |
+| Input selection, task operations, and execution status display | 3D-VisualPanel |
+| Image overlays, 3D skeletons, curves, and playback interaction | 3D-VisualPanel |
+| Display coordinate transforms, browser preferences, hidden entries, and external path references | 3D-VisualPanel |
+
+The frontend invokes analysis through services provided by 3D-PDSE and can connect to its FastAPI wrapper. Both systems agree on tasks, sessions, frames, timestamps, coordinate systems, units, skeleton versions, and error states; the frontend uses these contracts for synchronized presentation.
+
+The frontend and detection system are maintained in separate repositories and can run and evolve independently. Keypoint inference, skeletal fitting, and medical metric computation are not reimplemented in the frontend.
+
+## 10. Feature Acceptance Criteria
+
+### 10.1 Current Scope
+
+The current workflows meet the following functional scope:
+
+- Resource discovery, hiding/references, complete photo/masks transfer, exact-path deletion confirmation, and settings persistence preserve the frontend/backend ownership boundary.
+- Video keypoint playback and static photo inspection preserve timestamps, topology, bodies, quality, no-body states, common scale, view state, and original JSON export. Embedded floor references override the latest fallback; display transforms do not rewrite results.
+- Video recording and interval photography share RGB preview and expose correct stop/save behavior, photo counts, stale-frame cleanup, and task errors.
+- Photo/MKV inference separates transfer progress from processed captures, exposes CPU/CUDA choices and cancellation, and refreshes resources after completion.
+- Calibration shows actual timestamped IMU/depth updates, collection/fitting/rejection/acceptance, units and original n/p/d, and releases its session on stop/navigation. Stream loss removes live data.
+- Photo Analysis validates resource prerequisites through PDSE, shows all four stages and cancellation, preserves completed artifacts and rejection diagnostics, and reopens persisted v2 results. Video analysis stays disabled.
+- General tasks use shared SSE and action/completion snapshots; live calibration uses a separate scoped stream. No fixed idle job polling is introduced.
+- Automated checks cover parsers, display geometry, mocked browser/API behavior, and resource-transfer contracts.
+
+### 10.2 Planned Scope
+
+Future RGB analysis, synchronized image overlays, live human analysis, video surface fusion, extended skeletal displays, and general motion metrics retain the following goals:
+
+- Both RGB and RGBD analysis can be started through the interface, with clear input and execution states.
+- Live or offline images and keypoint overlays correspond to the same frame, with synchronized 3D skeletons and metrics.
+- Keypoints, skeletons, extended structures, and their quality can be inspected, distinguishing missing data from inferred results.
+- Recordings can be replayed and located by frame or time interval, with the corresponding trajectories and metrics.
+- Analysis latency, absent detections, and device/service interruptions are explicit; old results cannot be mistaken for current results.
+- System-provided analysis results can be exported while retaining the necessary source and timing information.
