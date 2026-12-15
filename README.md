@@ -128,17 +128,17 @@ The suite includes pure parser/geometry tests and browser tests with mocked API/
 
 The full suite also requires `python3` and a sibling `../3D-PDSE/src` checkout: `tests/masks.spec.ts` invokes the backend's standard-library mask validator against the browser-generated ZIP. No running backend or SDK is needed for that transfer-contract test. This is a test dependency; the deployed frontend communicates with PDSE through HTTP rather than importing its Python source.
 
-`npm test` uses port 3010 by default and its default configuration can start a development server. `PDSE_TEST_URL` changes the URL and permits reuse of a matching server outside CI; to guarantee no service startup, use `playwright.existing.config.ts` as below. Set `PDSE_BROWSER_PATH` to reuse an existing Chromium executable. `npm run format` formats source and tests.
+`npm test` uses `playwright.config.ts` and defaults to `http://127.0.0.1:3010`. Outside CI, Playwright reuses a frontend at the configured URL or starts a development server if none is available. Set `PDSE_BROWSER_PATH` to use an installed Chromium executable. `npm run format` formats source and tests.
 
-To run calibration tests without starting/stopping a service, use an already running frontend:
+To run calibration tests against a local frontend on port 3000, set `PDSE_TEST_URL` when running the tests.
 
 ```bash
-PDSE_TEST_URL=http://localhost:3000 npx playwright test --config playwright.existing.config.ts tests/calibration.spec.ts
+PDSE_TEST_URL=http://localhost:3000 npm test -- tests/calibration.spec.ts
 ```
 
-`tests/calibration-parser.spec.ts` uses the same configuration and runs without a browser or frontend. Browser fixtures simulate API/SSE responses, including stream loss and navigation cleanup.
+`tests/calibration-parser.spec.ts` tests the parser directly. Browser fixtures simulate API/SSE responses, including stream loss and navigation cleanup.
 
-`tests/proxy.spec.ts` also runs without a browser or service. It checks the actual proxy handlers with mocked upstream fetches and Web Streams: same-origin URLs, binary uploads/downloads, SSE delivery before EOF, stream/request cancellation, backend errors, download metadata, redirects, and browser-origin validation.
+`tests/proxy.spec.ts` checks the proxy handlers directly with mocked upstream fetches and Web Streams. It covers same-origin URLs, binary uploads/downloads, SSE delivery before EOF, stream/request cancellation, backend errors, download metadata, redirects, and browser-origin validation.
 
 ## Test reference
 
