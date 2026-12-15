@@ -446,9 +446,14 @@ test("embedded floor calibration wins over newer references for videos, photos a
   };
   await page.goto("/keypoints-display");
   const coordinates = page.locator(".coordinate-list strong");
+  const calibration = page
+    .locator(".inspector-section")
+    .filter({ has: page.getByTestId("skeleton-floor-source") });
   await expect(page.getByTestId("skeleton-floor-source")).toContainText(
     "Calibration saved in result",
   );
+  await expect(calibration.locator("p, details")).toHaveCount(1);
+  await expect(calibration).toContainText("camera-test");
   await expect(coordinates).toHaveText(["100.0", "100.0", "700.0"]);
   await expect(page.getByTestId("skeleton-coordinate-frame")).toContainText(
     "1300.0 mm",
@@ -462,6 +467,7 @@ test("embedded floor calibration wins over newer references for videos, photos a
   await expect(page.getByTestId("skeleton-floor-source")).toContainText(
     "Calibration saved in result",
   );
+  await expect(calibration.locator("p, details")).toHaveCount(1);
   await expect(coordinates).toHaveText(["100.0", "100.0", "700.0"]);
   await expect(page.getByRole("slider")).toHaveCount(0);
   await page.getByLabel("Open keypoint JSON files").setInputFiles({
@@ -495,14 +501,29 @@ test("embedded floor calibration wins over newer references for videos, photos a
   );
 });
 
+test("refresh reloads keypoints replaced at the same path", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  await page.goto("/keypoints-display");
+  const timeline = page.getByRole("slider", { name: "Frame timeline" });
+  await expect(timeline).toHaveAttribute(
+    "max",
+    String(reference.frames.length - 1),
+  );
+  state.results[jsonPath + "reference.json"] = floorKeypoints;
+  await page.getByRole("button", { name: "Refresh resources" }).click();
+  await expect(timeline).toHaveAttribute("max", "1");
+});
+
 test("uncalibrated files keep camera coordinates until a saved reference becomes available", async ({
   page,
 }) => {
   const state = await mockPDSE(page);
   state.results[jsonPath + "reference.json"] = floorKeypoints;
   await page.goto("/keypoints-display");
-  await expect(page.getByTestId("skeleton-floor-source")).toContainText(
-    "No saved floor calibration",
+  await expect(page.getByTestId("skeleton-floor-source")).toHaveText(
+    "No saved floor calibration.",
   );
   await expect(page.locator(".coordinate-list strong")).toHaveText([
     "100.0",
@@ -588,6 +609,11 @@ test("a completed background task refreshes resources on the display page", asyn
   ).toBeVisible();
   expect(state.resourceReads).toBe(2);
   expect(state.jobReads).toBe(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { pdseTestStreams: number }).pdseTestStreams,
+    ),
+  ).toBe(1);
 });
 test("a slow initial query cannot erase a task started after that query", async ({
   page,
@@ -677,6 +703,49 @@ test("default directory lists skeletons and playback remains synchronized", asyn
   expect(Math.abs(heading!.y - subtitle!.y)).toBeLessThan(10);
   expect(errors).toEqual([]);
 });
+test("keypoint file lists scroll without moving the export button in either mode", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  const photo = {
+    ...resource("standing", "standing.json"),
+    input_type: "rgbd_photo",
+  };
+  state.items.push(photo);
+  state.results[photo.path] = photoResult;
+  await page.goto("/keypoints-display");
+  const list = page.getByLabel("Loaded results");
+  const button = page.getByRole("button", { name: "Export result JSON ↓" });
+  for (const kind of ["rgbd_recording", "rgbd_photo"]) {
+    if (kind === "rgbd_photo")
+      await page.getByRole("switch", { name: "Photo results" }).click();
+    await expect(button).toBeVisible();
+    const height = await list.evaluate((el) => el.clientHeight);
+    expect(height).toBeGreaterThan(kind === "rgbd_photo" ? 320 : 220);
+    const gap = await button.evaluate((el) => {
+      const panel = el.closest(".source-panel")!;
+      return (
+        panel.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom
+      );
+    });
+    expect(gap).toBeCloseTo(16, 0);
+    const before = await button.boundingBox();
+    for (let i = 0; i < 12; i++) {
+      const id = kind + i;
+      state.items.push({ ...resource(id, id + ".json"), input_type: kind });
+    }
+    await page.getByRole("button", { name: "Refresh resources" }).click();
+    await expect(list).toContainText(kind + "11.json");
+    await expect(page.getByText("Loading resource directory…")).toHaveCount(0);
+    expect(await list.evaluate((el) => el.clientHeight)).toBe(height);
+    expect(await list.evaluate((el) => el.scrollHeight)).toBeGreaterThan(
+      height,
+    );
+    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    expect(await button.boundingBox()).toEqual(before);
+  }
+});
+
 test("display separates video and photo JSON, refreshes from the heading and inspects static results", async ({
   page,
 }, testInfo) => {
@@ -710,6 +779,10 @@ test("display separates video and photo JSON, refreshes from the heading and ins
     list = page.getByLabel("Loaded results"),
     timeline = page.getByRole("slider", { name: "Frame timeline" });
   await expect(timeline).toBeVisible();
+  await expect(page.locator(".source-panel")).toContainText(
+    "RECORDING SUMMARY",
+  );
+  await expect(page.locator(".inspector")).toContainText("CURRENT CAPTURE");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(list).toContainText("one-frame-video.json");
   await expect(list).not.toContainText("standing-keypoints.json");
@@ -728,9 +801,7 @@ test("display separates video and photo JSON, refreshes from the heading and ins
   await page.getByRole("button", { name: "Play recording" }).click();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await expect(
-    page.getByRole("heading", { name: "PHOTO SUMMARY", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("CURRENT PHOTO", { exact: true })).toBeVisible();
   await expect(page.getByText("STATIC PHOTO", { exact: false })).toBeVisible();
   const sourceHeader = await page
       .locator(".source-panel .panel-heading")
@@ -744,6 +815,20 @@ test("display separates video and photo JSON, refreshes from the heading and ins
     page.getByRole("button", { name: /Play recording|Next frame/ }),
   ).toHaveCount(0);
   await expect(page.getByText("Duration", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("PHOTO SUMMARY", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".source-panel .summary-list")).toHaveCount(0);
+  await expect(page.locator(".inspector .metadata-list dt")).toHaveText([
+    "Status",
+    "Frame ID",
+    "Timestamp / µs",
+    "Bodies",
+  ]);
+  await expect(page.locator(".inspector .metadata-list dd")).toHaveText([
+    "partial",
+    String(photoResult.frames[0].frame_id),
+    String(photoResult.frames[0].timestamp_usec),
+    String(photoResult.frames[0].bodies.length),
+  ]);
   await expect(page.getByText("NONE · 0", { exact: true })).toBeVisible();
   await expect(page.locator(".coordinate-list strong").first()).toHaveText(
     photoResult.frames[0].bodies[0].joint_positions[0][0].toFixed(1),
@@ -944,9 +1029,7 @@ test("video and photo use identical camera framing and preserve view through fil
   await page.mouse.wheel(0, -150);
   const adjusted = await snapshot();
   await page.getByRole("switch", { name: "Photo results" }).click();
-  await expect(
-    page.getByRole("heading", { name: "PHOTO SUMMARY", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("CURRENT PHOTO", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Camera view")).toHaveValue("side");
   const photoSize = await canvas.boundingBox();
   expect(photoSize!.width).toBe(size!.width);
@@ -1423,6 +1506,8 @@ test("recording preview refreshes, clears unavailable frames and stops with the 
     page.getByText("Start recording to view live RGB."),
   ).toBeVisible();
   expect(state.previewCount).toBe(0);
+  // Allow the initial jobs snapshot to arrive before clicking the hydrated form.
+  await expect.poll(() => state.jobReads).toBe(1);
   await page.getByRole("button", { name: "Start recording" }).click();
   const image = page.getByRole("img", { name: "Live RGB camera preview" });
   await expect(image).toBeVisible();
@@ -1463,6 +1548,7 @@ test("narrow screens retain library, playback and operations without page overfl
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of [
     "/keypoints-display",
+    "/skeleton-display",
     "/settings",
     "/resources",
     "/offline",

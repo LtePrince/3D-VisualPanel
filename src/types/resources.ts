@@ -3,6 +3,7 @@ import type {
   AnalysisStage,
   AnalysisStageId,
 } from "./analysis";
+import type { SkeletonTemplate } from "./skeleton";
 
 export type Resource = {
   id: string;
@@ -23,7 +24,13 @@ export type Resource = {
 };
 export type Job = {
   id: string;
-  kind: "inference" | "recording" | "photo" | "calibration" | "analysis";
+  kind:
+    | "inference"
+    | "recording"
+    | "photo"
+    | "calibration"
+    | "analysis"
+    | "skeleton";
   status: "running" | "stopping" | "completed" | "failed" | "cancelled";
   directory: string;
   source_id: string | null;
@@ -44,6 +51,14 @@ export type Job = {
   analysis_revision?: number;
   analysis_stage?: AnalysisStageId | null;
   analysis_stages?: Record<AnalysisStageId, AnalysisStage>;
+  keypoints_sha256?: string;
+  frame_id?: number;
+  timestamp_usec?: number;
+  body_id?: number;
+  gender?: SkeletonTemplate["gender"];
+  version?: SkeletonTemplate["version"];
+  skeleton_id?: string | null;
+  error_code?: string | null;
 };
 export const jobActive = (job: Job) =>
   job.status === "running" || job.status === "stopping";

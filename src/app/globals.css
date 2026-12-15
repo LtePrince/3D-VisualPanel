@@ -350,6 +350,56 @@ h3 {
   letter-spacing: 0;
   font-size: 10px;
 }
+/* Side panels scroll independently. Only the middle column owns the timeline. */
+@media (min-width: 901px) {
+  .skeleton-workspace .workbench-grid {
+    grid-template-rows: max(560px, calc(100dvh - 186px));
+  }
+  .skeleton-workspace .workbench-grid .source-panel {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .skeleton-workspace .workbench-grid .source-panel > .panel-heading {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    z-index: 1;
+  }
+  .skeleton-workspace .workbench-grid .viewer-column {
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* Keep the same projection height with and without playback controls. */
+  .skeleton-workspace .workbench-grid .viewer-column .scene-toolbar + div {
+    min-height: clamp(320px, 100dvh - 448px, 680px);
+  }
+}
+.skeleton-workspace .source-panel > * {
+  flex-shrink: 0;
+}
+.skeleton-workspace .skeleton-source {
+  padding: 14px 16px;
+}
+.skeleton-workspace .workbench-grid .section-divider {
+  margin: 12px 0;
+}
+.skeleton-workspace .workbench-grid .layer-controls {
+  gap: 6px;
+  margin: 10px 0 12px;
+}
+@media (max-width: 900px) {
+  .skeleton-workspace .workbench-grid .viewer-column .scene-toolbar + div {
+    min-height: clamp(340px, 50dvh, 480px);
+  }
+  .skeleton-workspace .workbench-grid .viewer-column {
+    min-height: 640px;
+  }
+  .skeleton-workspace .workbench-grid .source-panel {
+    max-height: max(340px, 48dvh);
+    overflow-y: auto;
+  }
+}
 .workbench-grid {
   display: grid;
   grid-template-columns: 236px minmax(280px, 1fr) 230px;
@@ -374,6 +424,8 @@ h3 {
   font-size: 11px;
 }
 .source-panel {
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--border);
   min-width: 0;
 }
@@ -429,6 +481,18 @@ h3 {
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border) transparent;
+}
+@media (min-width: 901px) {
+  .source-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+    min-height: 740px;
+  }
+  .source-content > .source-list:not(:empty) {
+    flex: 1 0 120px;
+    max-height: none;
+  }
 }
 .source-item {
   border-color: transparent;
@@ -1028,6 +1092,7 @@ h3 {
   }
   .source-content > .export-button {
     grid-column: 2;
+    align-self: end;
   }
   .inspector {
     grid-template-columns: 1fr 1fr;

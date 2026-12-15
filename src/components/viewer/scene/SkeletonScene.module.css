@@ -11,6 +11,12 @@
   min-height: clamp(425px, 60vh, 680px);
 }
 
+/* Keep room for the feet below the fixed projection height even with a short inspector. */
+:global(.workspace:not(.skeleton-workspace)) .viewport {
+  box-sizing: content-box;
+  padding-bottom: 32px;
+}
+
 .viewport canvas {
   width: 100%;
   height: 100%;

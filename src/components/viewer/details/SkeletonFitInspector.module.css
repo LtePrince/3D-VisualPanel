@@ -1,0 +1,69 @@
+.quality {
+  margin-top: auto;
+  padding-inline: 16px;
+  border-top: 1px solid var(--border);
+}
+.quality[open] {
+  padding-bottom: 16px;
+}
+.quality summary {
+  padding-block: 14px;
+  color: var(--secondary);
+  cursor: pointer;
+  font-size: 11px;
+}
+.quality summary :global(.eyebrow) {
+  font-size: 10px;
+  letter-spacing: 1px;
+}
+.quality summary :global(.mono) {
+  float: right;
+  font-size: 10px;
+}
+.quality :global(.hint) {
+  margin-top: 8px;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.quality :global(.quality-row) {
+  margin-top: 8px;
+  text-align: right;
+}
+.quality > :global(.quality-row):first-of-type {
+  margin-top: 0;
+}
+.quality :global(.quality-row) span {
+  color: var(--text);
+}
+.values {
+  border-collapse: collapse;
+  margin-top: 12px;
+  width: 100%;
+  font:
+    10px/1.7 ui-monospace,
+    monospace;
+  text-align: right;
+}
+.values th {
+  font: 11px/1.4 var(--font-sans, sans-serif);
+  color: var(--secondary);
+}
+.values th:first-child {
+  text-align: left;
+}
+.values thead {
+  border-bottom: 1px solid var(--border);
+}
+.values td {
+  padding-left: 4px;
+}
+.warning {
+  color: var(--warning);
+  font-size: 11px;
+  line-height: 1.4;
+  margin-top: 8px;
+}
+.warning + .warning {
+  color: var(--secondary);
+  margin-top: 2px;
+}

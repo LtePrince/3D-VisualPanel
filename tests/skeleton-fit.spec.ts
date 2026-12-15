@@ -1,0 +1,970 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { DEFAULT_VIEW } from "../src/lib/visualization/coordinates";
+import {
+  normalAlignedFrame,
+  projectPointCloud,
+} from "../src/lib/visualization/point-cloud";
+import type { Point3 } from "../src/types/results";
+import { floorReference } from "./fixtures/floor-reference";
+
+const names: string[] = JSON.parse(
+  readFileSync("public/samples/femto-bolt-keypoints.json", "utf8"),
+).joint_names;
+const directory = "/test/outputs";
+const path = directory + "/json/captures.json";
+const longName =
+  "femto-bolt_720p_NFOV_UNBINNED_30fps-31049b59-keypoints-69ac28ef.json";
+const longPath = directory + "/json/" + longName;
+const photoPath = directory + "/json/photo.json";
+const digest = "c".repeat(64);
+const photoDigest = "f".repeat(64);
+const template = { version: "1.1.1", gender: "female" };
+const camera = {
+  frame: "depth_camera",
+  unit: "mm",
+  x: "right",
+  y: "down",
+  z: "forward",
+};
+const capture = {
+  frame_id: 91,
+  body_id: 0,
+  timestamp_usec: 5000,
+  keypoints_sha256: digest,
+};
+const body = {
+  body_id: 0,
+  joint_confidences: names.map(() => 2),
+  joint_validity: names.map(() => true),
+  joint_positions: names.map((name, i): Point3 =>
+    name === "ELBOW_LEFT" ? [-500, -780, 1900] : [i * 14, i * 10, 2000],
+  ),
+};
+function images(timestamp: number) {
+  // K4ABT records the depth timestamp, even when the color image arrived earlier.
+  return {
+    color: { format: "MJPEG", timestamp_usec: timestamp - 1102 },
+    depth: { format: "DEPTH16", timestamp_usec: timestamp },
+  };
+}
+const data = {
+  schema_version: "pdse.keypoints.v1",
+  skeleton_definition: "k4abt-32-v1.1",
+  source_file: directory + "/videos/example.mkv",
+  calibration: { id: "a".repeat(64) },
+  input_type: "rgbd_recording",
+  joint_names: names,
+  coordinates: camera,
+  bone_list: [["PELVIS", "SPINE_NAVEL"]],
+  frames: [
+    {
+      frame_id: 91,
+      timestamp_usec: 5000,
+      images: images(5000),
+      status: "detected",
+      bodies: [body, { ...body, body_id: 2 }],
+    },
+    {
+      frame_id: 105,
+      timestamp_usec: 805000,
+      images: images(805000),
+      status: "partial",
+      bodies: [body],
+    },
+    {
+      frame_id: 111,
+      timestamp_usec: 6005000,
+      images: images(6005000),
+      status: "no_body",
+      bodies: [],
+    },
+  ],
+};
+const photo = {
+  ...data,
+  source_file: directory + "/photos/standing",
+  input_type: "rgbd_photo",
+  calibration: { id: "e".repeat(64) },
+  frames: [
+    {
+      frame_id: 59,
+      timestamp_usec: 1796634812724220,
+      images: images(1796634812724220),
+      status: "detected",
+      bodies: [body],
+    },
+  ],
+};
+const run = {
+  id: "example-skeleton-08d85567",
+  modified: 23,
+  ...capture,
+  ...template,
+  keypoints_file: "/container/outputs/json/captures.json",
+  constraint_count: 8,
+  weighted_rmse_mm: 2,
+  termination_reason: "iteration_limit",
+};
+const photoRun = {
+  ...run,
+  id: "photo-91-female",
+  modified: 25,
+  keypoints_file: photoPath,
+  keypoints_sha256: photoDigest,
+  frame_id: photo.frames[0].frame_id,
+  timestamp_usec: photo.frames[0].timestamp_usec,
+};
+const completed = { ...run, id: "example-skeleton-1a2b3c4d", modified: 30 };
+
+function manifest(item: typeof run) {
+  const source = item.id === photoRun.id ? photo : data;
+  const joints = Array.from({ length: 24 }, (_, i) =>
+    i ? "joint" + i : "pelvis",
+  );
+  const pairs = names.slice(1, 9).map((source_name, i) => ({
+    source_name,
+    target_name: joints[i + 1],
+    weight: 1,
+  }));
+  const metrics = { mean_mm: 2, rmse_mm: 2, weighted_rmse_mm: 2, max_mm: 2 };
+  const fitted = body.joint_positions
+    .slice(0, 24)
+    .map(([x, y, z]) => [x + 2, y, z]);
+  return {
+    schema_version: "pdse.skeleton.v1",
+    status: "completed",
+    input: {
+      frame_id: item.frame_id,
+      body_id: item.body_id,
+      timestamp_usec: item.timestamp_usec,
+      keypoints_sha256: item.keypoints_sha256,
+      keypoints_file: item.keypoints_file,
+      schema_version: source.schema_version,
+      skeleton_definition: source.skeleton_definition,
+      source_file: source.source_file,
+      camera_calibration_id: source.calibration.id,
+      input_type: source.input_type,
+      status: "detected",
+    },
+    coordinates: { ...camera, floor_applied: false },
+    floor_calibration: null,
+    observation: {
+      ...body,
+      coordinates: camera,
+      joint_names: names,
+      bone_list: data.bone_list,
+    },
+    mapping: {
+      version: "test",
+      active: pairs,
+      excluded: names
+        .filter((_, i) => !i || i > 8)
+        .map((source_name) => ({
+          source_name,
+          target_name: null,
+          weight: 0,
+          reason: "not_mapped",
+        })),
+    },
+    parameters: {
+      betas_fixed: true,
+      betas: Array(10).fill(0),
+      poses_rad: Array(46).fill(0),
+      trans_m: [0, 0, -2],
+      parameter_frame: "skel_solver",
+    },
+    model: {
+      ...template,
+      name: "SKEL",
+      device: "cuda",
+      weights_sha256: "b".repeat(64),
+    },
+    skeleton: {
+      joint_names: joints,
+      parents: joints.map((_, i) => i - 1),
+      joint_positions_mm: fitted,
+      joint_orientations: joints.map(() => [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ]),
+    },
+    quality: {
+      constraint_count: pairs.length,
+      before: metrics,
+      after: metrics,
+      joint_residuals: pairs.map((pair, i) => ({
+        ...pair,
+        observed_mm: body.joint_positions[i + 1],
+        fitted_mm: fitted[i + 1],
+        residual_xyz_mm: [2, 0, 0],
+        error_before_mm: 2,
+        error_after_mm: 2,
+      })),
+    },
+    meshes: { skeleton: "skeleton.obj", skin: "skin.obj" },
+    optimization: {
+      termination_reason: run.termination_reason,
+      warnings: ["pose_iteration_limit"],
+    },
+  };
+}
+
+async function setup(page: Page, weights = true, entry = "/skeleton-display") {
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 180;
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  });
+  const state = {
+    digest,
+    submissions: [] as unknown[],
+    meshes: [] as string[],
+    lists: 0,
+    stopped: 0,
+    runs: [photoRun, run],
+    previews: [] as Record<string, string>[],
+    previewStatus: 200,
+    previewGate: null as Promise<void> | null,
+  };
+  const job = {
+    id: "worker",
+    kind: "skeleton",
+    status: "running",
+    source_path: path,
+    directory,
+    ...capture,
+    ...template,
+    created: 1,
+    elapsed_seconds: 2,
+  };
+  await page.addInitScript(() => {
+    class Stream extends EventTarget {
+      static OPEN = 1;
+      readyState = 1;
+      forward = (e: Event) =>
+        this.dispatchEvent(
+          new MessageEvent("job-update", { data: (e as CustomEvent).detail }),
+        );
+      constructor() {
+        super();
+        window.addEventListener("fit-job", this.forward);
+      }
+      close() {
+        window.removeEventListener("fit-job", this.forward);
+      }
+    }
+    window.EventSource = Stream as unknown as typeof EventSource;
+  });
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    switch (url.pathname.slice("/api/v1".length)) {
+      case "/resources":
+        return route.fulfill({
+          json: {
+            directory,
+            items: [
+              {
+                id: "captures",
+                name: "captures.json",
+                kind: "json",
+                input_type: "rgbd_recording",
+                source_file: data.source_file,
+                valid: true,
+                path,
+                frames: 3,
+              },
+              {
+                id: "second",
+                name: longName,
+                kind: "json",
+                input_type: "rgbd_recording",
+                source_file: data.source_file,
+                valid: true,
+                path: longPath,
+                frames: 3,
+              },
+              {
+                id: "photo-json",
+                name: "photo.json",
+                kind: "json",
+                input_type: "rgbd_photo",
+                source_file: photo.source_file,
+                valid: true,
+                path: photoPath,
+                frames: 1,
+              },
+              {
+                id: "video",
+                kind: "video",
+                name: "example.mkv",
+                path: data.source_file,
+                valid: true,
+              },
+              {
+                id: "photo",
+                kind: "photo",
+                name: "standing",
+                path: photo.source_file,
+                valid: true,
+              },
+            ],
+          },
+        });
+      case "/resources/file": {
+        const file = url.searchParams.get("path");
+        const hash =
+          file === photoPath
+            ? photoDigest
+            : file === longPath
+              ? "0".repeat(64)
+              : state.digest;
+        return route.fulfill({
+          json: file === photoPath ? photo : data,
+          headers: { ETag: '"' + hash + '"' },
+        });
+      }
+      case "/resources/rgb/preview":
+        expect(route.request().method()).toBe("GET");
+        state.previews.push(Object.fromEntries(url.searchParams));
+        if (state.previewGate) await state.previewGate;
+        if (state.previewStatus !== 200)
+          return route.fulfill({
+            status: state.previewStatus,
+            json: { detail: "Capture identity mismatch" },
+          });
+        return route.fulfill({
+          contentType: "image/jpeg",
+          body: Buffer.from(jpeg, "base64"),
+        });
+      case "/jobs":
+        return route.fulfill({ json: [] });
+      case "/capabilities":
+        return route.fulfill({
+          json: {
+            skeleton: { device: "cuda", templates: weights ? [template] : [] },
+          },
+        });
+      case "/calibrations":
+        return route.fulfill({ json: { items: [floorReference] } });
+      case "/jobs/skeleton":
+        state.submissions.push(route.request().postDataJSON());
+        return route.fulfill({ status: 202, json: job });
+      case "/jobs/worker/stop":
+        state.stopped++;
+        return route.fulfill({ json: { ...job, status: "cancelled" } });
+      case "/skeletons":
+        state.lists++;
+        return route.fulfill({ json: { items: state.runs } });
+      case "/skeletons/file": {
+        const item = state.runs.find(
+          (item) => item.id === url.searchParams.get("id"),
+        );
+        if (!item) return route.fulfill({ status: 404 });
+        const artifact = url.searchParams.get("artifact")!;
+        if (artifact === "result.json")
+          return route.fulfill({ json: manifest(item) });
+        state.meshes.push(artifact);
+        return route.fulfill({
+          contentType: "model/obj",
+          body: "v 0 0 2000\nv 500 0 2000\nv 0 500 2000\nf 1 2 3\n",
+        });
+      }
+      default:
+        return route.fulfill({ status: 404 });
+    }
+  });
+  await page.goto(entry);
+  await expect(page.getByRole("slider")).toBeVisible();
+  const select = () =>
+    page.getByRole("combobox", { name: "Body", exact: true }).selectOption("0");
+  const complete = async () => {
+    state.runs.unshift(completed);
+    await page.evaluate(
+      (value) =>
+        window.dispatchEvent(
+          new CustomEvent("fit-job", { detail: JSON.stringify(value) }),
+        ),
+      { ...job, status: "completed", skeleton_id: completed.id },
+    );
+  };
+  return { state, select, complete };
+}
+
+function fitButton(page: Page, id = run.id) {
+  return page.getByRole("button", { name: "Open fit " + id, exact: true });
+}
+
+function fitQuality(page: Page) {
+  return page
+    .locator(".skeleton-workspace .source-panel details")
+    .filter({ hasText: "FIT QUALITY" });
+}
+
+async function loadedRgb(page: Page, frameId: number) {
+  const image = page.getByRole("img", {
+    name: "Original RGB frame " + frameId,
+    exact: true,
+  });
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty("naturalWidth", 320);
+  return image;
+}
+
+test.afterEach(async ({ page }) => {
+  expect(await page.pageErrors()).toEqual([]);
+});
+
+test("Skeleton display follows Keypoints display and owns all fitting requests and controls", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.pathname.startsWith("/api/v1/")) return;
+    if (url.searchParams.has("fingerprint"))
+      requests.push(url.searchParams.get("fingerprint")!);
+    if (/\/(?:capabilities|jobs|skeletons)(?:\/|$)/.test(url.pathname))
+      requests.push(url.pathname);
+  });
+  const { state } = await setup(page, true, "/keypoints-display");
+  const links = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link");
+  await expect(links.nth(3)).toHaveAccessibleName("Keypoints display");
+  await expect(links.nth(4)).toHaveAccessibleName("Skeleton display");
+  await expect(links.nth(5)).toHaveAccessibleName("Analysis");
+  const fit = page.getByRole("button", { name: "Fit skeleton" });
+  await expect(fit).toHaveCount(0);
+  await expect(page.getByLabel("Selected body")).toBeVisible();
+  const joint = page.getByRole("combobox", { name: "Selected joint" });
+  await joint.selectOption("2");
+  expect(requests).toEqual([]);
+  expect(state.previews).toHaveLength(0);
+  await expect(page.getByRole("button", { name: /RGB preview/ })).toHaveCount(
+    0,
+  );
+
+  await links.nth(4).click();
+  await expect(page).toHaveURL(/\/skeleton-display$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Skeleton display",
+  );
+  await expect(fit).toBeVisible();
+  await expect(page.getByRole("slider")).toBeVisible();
+  await loadedRgb(page, 91);
+  await expect(joint).toHaveCount(0);
+  await expect
+    .poll(() => requests)
+    .toEqual(expect.arrayContaining(["sha256", "/api/v1/capabilities"]));
+  const workspace = page.locator(".skeleton-workspace");
+  await expect(workspace.getByTestId("skeleton-floor-source")).toHaveCount(0);
+  await expect(workspace).not.toContainText(
+    /CURRENT PHOTO|CURRENT VIDEO|COORDINATE SYSTEM|Add JSON|All history|Selected joint|Export result JSON/,
+  );
+  const left = workspace.locator(".source-panel");
+  for (const name of ["Keypoint JSON", "Body", "Version", "Gender"])
+    await expect(
+      left.getByRole("combobox", { name, exact: true }),
+    ).toBeVisible();
+  await expect(
+    left.getByRole("switch", { name: "Photo results" }),
+  ).toBeVisible();
+  await expect(fitQuality(page)).toHaveJSProperty("open", false);
+  await expect(left).not.toContainText("DISPLAY LAYERS");
+  const right = page.getByRole("complementary", { name: "Skeleton results" });
+  await expect(right).toContainText("SKELETON FILES");
+  await expect(right).toContainText("DISPLAY LAYERS");
+  await expect(right.getByRole("checkbox")).toHaveCount(7);
+  for (const [name, checked] of [
+    ["K4ABT joints", true],
+    ["SKEL joints", true],
+    ["Bone connections", true],
+    ["Skeleton mesh", true],
+    ["Skin mesh", false],
+    ["Residuals", false],
+    ["Reference grid", true],
+  ] as const) {
+    const control = right.getByRole("checkbox", { name, exact: true });
+    await expect(control).toBeVisible();
+    await expect(control).toBeEnabled();
+    await expect(control).toBeChecked({ checked });
+  }
+  const exportFit = right.getByRole("button", { name: /Export fit JSON/ });
+  await expect(exportFit).toBeVisible();
+  await expect(exportFit).toBeDisabled();
+  await expect(workspace.locator(".scene-legend")).toContainText(
+    "Low / no confidence",
+  );
+  // Results from other inputs follow the same newest-first order.
+  const entries = right.getByRole("button", { name: /^Open fit / });
+  await expect(entries).toHaveCount(2);
+  await expect(entries.first()).toHaveAccessibleName("Open fit " + photoRun.id);
+  await expect(entries.last()).toHaveAccessibleName("Open fit " + run.id);
+
+  await links.nth(3).click();
+  await expect(page).toHaveURL(/\/keypoints-display$/);
+  await expect(page.getByLabel("Selected body")).toBeVisible();
+  await expect(joint).toBeVisible();
+  await expect(fit).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /Original RGB/ })).toHaveCount(0);
+});
+
+test("layer choices persist across preview, saved fit and source changes without moving the controls", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page);
+  await select();
+  const right = page.getByRole("complementary", { name: "Skeleton results" });
+  const layers = right.locator(".layer-controls");
+  const exportFit = right.getByRole("button", { name: /Export fit JSON/ });
+  const entry = fitButton(page);
+  await expect(entry).toBeVisible();
+  const boxes = async () => [
+    await layers.boundingBox(),
+    await exportFit.boundingBox(),
+  ];
+  const initial = await boxes();
+  const toggle = (name: string) =>
+    right.getByRole("checkbox", { name, exact: true });
+  for (const name of [
+    "K4ABT joints",
+    "Bone connections",
+    "Reference grid",
+    "Skeleton mesh",
+  ])
+    await toggle(name).uncheck();
+  await toggle("Residuals").check();
+  await expect(page.getByText("Keypoints hidden")).toBeVisible();
+  await entry.click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(exportFit).toBeEnabled();
+  await expect(layers.getByRole("checkbox")).toHaveCount(7);
+  expect(await boxes()).toEqual(initial);
+  const legend = page.locator(".scene-legend");
+  await expect(legend).toContainText("Residuals");
+  await expect(legend).not.toContainText(/K4ABT|Grid|Skeleton/);
+  expect(state.meshes).toEqual([]);
+  await entry.click();
+  await expect(page.getByText("Keypoints hidden")).toBeVisible();
+  await expect(exportFit).toBeDisabled();
+  expect(await boxes()).toEqual(initial);
+  await page.getByRole("switch", { name: "Photo results" }).click();
+  await loadedRgb(page, 59);
+  await expect(page.locator(".skeleton-source code")).toHaveText("photo.json");
+  await expect(page.getByText("Keypoints hidden")).toBeVisible();
+  await expect(toggle("Residuals")).toBeChecked();
+  await expect(toggle("Skeleton mesh")).not.toBeChecked();
+  await expect(toggle("Reference grid")).not.toBeChecked();
+  await toggle("K4ABT joints").check();
+  await expect(page.getByText("Keypoints hidden")).toBeHidden();
+});
+
+test("a paused capture survives opening and closing a fit and drops its RGB while seeking", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page);
+  const slider = page.getByRole("slider");
+  const preview = page.getByRole("img", { name: /^3D body keypoints/ });
+  const entry = fitButton(page);
+  const quality = fitQuality(page);
+  const first = await loadedRgb(page, 91);
+  await expect(preview).toBeVisible();
+  expect(state.previews.at(-1)).toMatchObject({
+    directory: "outputs",
+    path: data.source_file,
+    frame_id: "91",
+    timestamp_usec: "5000",
+    camera_calibration_id: data.calibration.id,
+  });
+  await select();
+  await entry.click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(slider).toHaveValue("0");
+  await expect(entry).toHaveAttribute("aria-pressed", "true");
+  await expect(quality).toHaveJSProperty("open", true);
+  await expect(page.getByText(/Saved snapshot/)).toHaveCount(0);
+  await loadedRgb(page, 91);
+  await entry.click();
+  await expect(entry).toHaveAttribute("aria-pressed", "false");
+  await expect(quality).toHaveJSProperty("open", false);
+  await expect(preview).toBeVisible();
+  await expect(slider).toHaveValue("0");
+  await loadedRgb(page, 91);
+  const reads = state.lists;
+
+  let release!: () => void;
+  state.previewGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.getByRole("button", { name: "Next frame" }).click();
+    await expect(slider).toHaveValue("1");
+    await expect
+      .poll(() => state.previews.at(-1))
+      .toMatchObject({
+        path: data.source_file,
+        frame_id: "105",
+        timestamp_usec: "805000",
+        camera_calibration_id: data.calibration.id,
+      });
+    await expect(first).toBeHidden();
+  } finally {
+    release();
+  }
+  await loadedRgb(page, 105);
+  expect(state.lists).toBe(reads);
+  await expect(preview).toBeVisible();
+});
+
+test("RGB controls leave the scene in place and a rejected photo can be retried", async ({
+  page,
+}) => {
+  const { state } = await setup(page);
+  const image = await loadedRgb(page, 91);
+  const scene = page.getByRole("img", { name: /^3D body keypoints/ });
+  const sceneRect = await scene.boundingBox();
+  const width = (await image.boundingBox())!.width;
+  const control = (name: string) =>
+    page.getByRole("button", { name: name + " RGB preview" });
+  await control("Enlarge").click();
+  await expect
+    .poll(async () => (await image.boundingBox())?.width)
+    .toBeGreaterThan(width);
+  expect(await scene.boundingBox()).toEqual(sceneRect);
+  await control("Reduce").click();
+  await control("Collapse").click();
+  await expect(image).toBeHidden();
+  const reads = state.previews.length;
+  await page.getByRole("slider").fill("1");
+  await expect(page.getByRole("slider")).toHaveValue("1");
+  expect(state.previews).toHaveLength(reads);
+  await control("Show").click();
+  const current = await loadedRgb(page, 105);
+  state.previewStatus = 409;
+  await page.getByRole("switch", { name: "Photo results" }).click();
+  await expect(current).toBeHidden();
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(page.getByText("CURRENT PHOTO")).toHaveCount(0);
+  await expect(scene).toBeVisible();
+  await expect
+    .poll(() => state.previews.at(-1))
+    .toMatchObject({
+      path: photo.source_file,
+      frame_id: "59",
+      timestamp_usec: String(photo.frames[0].timestamp_usec),
+      camera_calibration_id: photo.calibration.id,
+    });
+  await expect(page.getByText("RGB unavailable")).toBeVisible();
+  state.previewStatus = 200;
+  await control("Retry").click();
+  await loadedRgb(page, 59);
+  await expect(page.getByText("RGB unavailable")).toBeHidden();
+});
+
+test("a saved video snapshot uses its own original capture while a different photo is selected", async ({
+  page,
+}) => {
+  const { state } = await setup(page);
+  await page.getByRole("switch", { name: "Photo results" }).click();
+  const photoRgb = await loadedRgb(page, 59);
+  const entry = fitButton(page);
+  await entry.click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(photoRgb).toBeHidden();
+  await expect(page.getByText(/Saved snapshot/)).toBeVisible();
+  await loadedRgb(page, 91);
+  expect(state.previews.at(-1)).toMatchObject({
+    path: data.source_file,
+    frame_id: "91",
+    timestamp_usec: "5000",
+    camera_calibration_id: data.calibration.id,
+  });
+  await entry.click();
+  await loadedRgb(page, 59);
+});
+
+test("a failed saved snapshot never displays the current person's joints or RGB", async ({
+  page,
+}) => {
+  await setup(page);
+  const current = page.getByRole("img", { name: /3D body keypoints/ });
+  await expect(current).toBeVisible();
+  const entry = fitButton(page, photoRun.id);
+  await page.route("**/api/v1/skeletons/file?*", (route) =>
+    route.fulfill({ status: 404, json: { detail: "Missing snapshot" } }),
+  );
+  await entry.click();
+  await expect(page.getByText("Missing snapshot")).toBeVisible();
+  await expect(current).toBeHidden();
+  await expect(page.getByRole("img", { name: /Original RGB/ })).toBeHidden();
+  await entry.click();
+  await expect(current).toBeVisible();
+});
+
+test("refresh retries model discovery after a service error", async ({
+  page,
+}) => {
+  const { select } = await setup(page);
+  await select();
+  const refresh = page.getByRole("button", { name: "Refresh resources" });
+  await page.route(
+    "**/api/v1/capabilities?*",
+    (route) =>
+      route.fulfill({ status: 503, json: { detail: "Model service offline" } }),
+    { times: 1 },
+  );
+  await refresh.click();
+  await expect(page.getByText("Model service offline")).toBeVisible();
+  await refresh.click();
+  await expect(
+    page.getByRole("button", { name: "Fit skeleton" }),
+  ).toBeEnabled();
+});
+
+test("multibody fit requires a choice, submits capture IDs and can be cancelled after seeking", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page);
+  const fit = page.getByRole("button", { name: "Fit skeleton" });
+  await expect(fit).toBeDisabled();
+  await select();
+  await fit.click();
+  expect(state.submissions).toEqual([
+    { path, frame_id: 91, body_id: 0, keypoints_sha256: digest, ...template },
+  ]);
+  await page.getByRole("slider").fill("2");
+  await page.getByRole("button", { name: "Cancel fit" }).click();
+  await expect(page.getByText(/Fit cancelled/)).toBeVisible();
+  expect(state.stopped).toBe(1);
+  await expect(fit).toBeDisabled();
+  await page.getByRole("slider").fill("0");
+  await expect(fit).toBeDisabled();
+});
+
+test("a fit uses its directory name for display, mesh loading and JSON export", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page);
+  await select();
+  const entry = fitButton(page);
+  await expect(entry.locator("strong")).toHaveText(run.id);
+  await expect(entry).toContainText("Female");
+  await expect(entry).toContainText("Frame 91 · Body 0");
+  await entry.click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect.poll(() => state.meshes).toContain("skeleton.obj");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Export fit JSON/ }).click();
+  expect((await download).suggestedFilename()).toBe(run.id + ".json");
+});
+
+test("completion refreshes all files, opens the exact result and keeps the list during playback", async ({
+  page,
+}) => {
+  const { state, select, complete } = await setup(page);
+  const files = page.getByRole("button", { name: /^Open fit / });
+  await expect(files).toHaveCount(2);
+  const reads = state.lists;
+  await select();
+  await page.getByRole("button", { name: "Fit skeleton" }).click();
+  await expect(page.getByRole("button", { name: "Cancel fit" })).toBeVisible();
+  await complete();
+  const canvas = page.getByTestId("skeleton-fit-canvas");
+  await expect(canvas).toBeVisible({ timeout: 15000 });
+  expect(state.lists).toBeGreaterThan(reads);
+  await expect(files).toHaveCount(3);
+  await expect(files.first()).toHaveAccessibleName("Open fit " + completed.id);
+  await expect(files.nth(1)).toHaveAccessibleName("Open fit " + photoRun.id);
+  await expect(files.last()).toHaveAccessibleName("Open fit " + run.id);
+  await expect(fitButton(page, completed.id)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(fitQuality(page)).toHaveJSProperty("open", true);
+  const n = state.lists;
+  const image = await loadedRgb(page, 91);
+  const previews = state.previews.length;
+  await page.getByRole("button", { name: "Play recording" }).click();
+  await expect(canvas).toHaveCount(0);
+  await expect(image).toBeHidden();
+  await expect(page.getByText("Pause for RGB")).toBeVisible();
+  await expect(page.getByRole("slider")).toHaveValue("1");
+  await expect(files).toHaveCount(3);
+  expect(state.lists).toBe(n);
+  expect(state.previews).toHaveLength(previews);
+  await page.getByRole("button", { name: "Pause playback" }).click();
+  await loadedRgb(page, 105);
+  expect(state.lists).toBe(n);
+});
+
+test("joint selection highlights the canvas without changing the fit summary or viewport", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page);
+  await select();
+  await fitButton(page).click();
+  const canvas = page.getByTestId("skeleton-fit-canvas");
+  await expect(canvas).toBeVisible({ timeout: 15000 });
+  const quality = fitQuality(page);
+  await expect(quality.getByText("Iteration limit reached")).toBeVisible();
+  const metrics = quality.getByRole("table", {
+    name: "Fit errors in millimeters",
+  });
+  await expect(metrics).toBeVisible();
+  await expect(quality).not.toContainText(/K4ABT|SKEL|Diagnostic only/);
+  const summary = await quality.innerText();
+  await expect(
+    page.getByRole("combobox", { name: "Selected joint" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".scene-legend")).toContainText("Low / invalid");
+  const right = page.getByRole("complementary", { name: "Skeleton results" });
+  await expect(
+    right.getByRole("button", { name: /Export fit JSON/ }),
+  ).toBeVisible();
+  await expect(right.getByLabel("K4ABT joints")).toBeChecked();
+  await expect(right.getByLabel("SKEL joints")).toBeChecked();
+  const size = await canvas.evaluate((node) => ({
+    width: node.clientWidth,
+    height:
+      parseFloat(getComputedStyle(node.parentElement!).minHeight) ||
+      node.clientHeight,
+  }));
+  const [x, y] = projectPointCloud(
+    body.joint_positions[names.indexOf("ELBOW_LEFT")],
+    normalAlignedFrame(floorReference.result.plane.n),
+    DEFAULT_VIEW,
+    size.width,
+    size.height,
+  );
+  const overlay = () =>
+    canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+  const before = await overlay();
+  await canvas.click({ position: { x, y } });
+  await expect.poll(overlay).not.toBe(before);
+  expect(await quality.innerText()).toBe(summary);
+  const rect = await canvas.boundingBox();
+  await quality.locator("summary").click();
+  await expect(quality).toHaveJSProperty("open", false);
+  expect(await canvas.boundingBox()).toEqual(rect);
+  const camera = page.getByRole("combobox", { name: "Camera view" });
+  await expect(camera).toBeVisible();
+  await expect(camera.locator("option")).toHaveText([
+    "Orbit",
+    "Front",
+    "Side",
+    "Back",
+    "Top",
+  ]);
+  await expect(page.locator(".scene-actions button")).toHaveText([
+    "Reset view",
+    "PNG ↓",
+  ]);
+  await camera.selectOption("back");
+  await expect(camera).toHaveValue("back");
+  await page.getByRole("button", { name: "Reset view" }).click();
+  await expect(camera).toHaveValue("orbit");
+  await expect(quality).toHaveJSProperty("open", false);
+  await quality.locator("summary").click();
+  await expect(metrics).toBeVisible();
+  expect(await quality.innerText()).toBe(summary);
+  await quality.locator("summary").click();
+  const gl = await page
+    .getByTestId("skeleton-mesh-canvas")
+    .evaluate((c) => !!(c as HTMLCanvasElement).getContext("webgl2"));
+  if (gl) {
+    await expect.poll(() => state.meshes).toContain("skeleton.obj");
+    expect(state.meshes).not.toContain("skin.obj");
+    await page.getByLabel("K4ABT joints").uncheck();
+    await page.getByLabel("SKEL joints").uncheck();
+    const legend = page.locator(".scene-legend");
+    await expect(legend).toContainText("Skeleton");
+    await expect(legend).not.toContainText(/K4ABT|SKEL|Low/);
+    expect(await canvas.boundingBox()).toEqual(rect);
+    await page.getByLabel("Skin mesh").check();
+    await expect.poll(() => state.meshes).toContain("skin.obj");
+    await expect(page.getByText(/Loading (skin|skeleton) mesh/)).toHaveCount(0);
+    await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
+  } else {
+    await expect(page.locator(".viewer-column [role=alert]")).toContainText(
+      "WebGL",
+    );
+  }
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "PNG ↓" }).click();
+  expect((await download).suggestedFilename()).toBe("pdse-skeleton-fit.png");
+  await expect(quality).toHaveJSProperty("open", false);
+  await fitButton(page, photoRun.id).click();
+  await loadedRgb(page, 59);
+  await expect(quality).toHaveJSProperty("open", true);
+  await expect(fitButton(page)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("changing the JSON clears fit and body selection while stale runs remain available without weights", async ({
+  page,
+}) => {
+  const { state, select } = await setup(page, false);
+  const source = page.getByRole("combobox", { name: "Keypoint JSON" });
+  const filename = page.locator(".skeleton-source code");
+  const option = source.locator('option[value="second"]');
+  await expect(option).toHaveText(/^femto-.*….*69ac28ef\.json$/);
+  await expect(option).toHaveAttribute("title", longName);
+  await expect(source).toHaveValue("captures");
+  await select();
+  const history = fitButton(page);
+  await history.click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("button", { name: "Fit skeleton" }),
+  ).toBeDisabled();
+  state.digest = "d".repeat(64);
+  await page.getByRole("button", { name: "Refresh resources" }).click();
+  await expect(page.getByTestId("skeleton-fit-canvas")).toHaveCount(0);
+  await expect(source).toHaveValue("captures");
+  await expect(
+    page.getByRole("combobox", { name: "Body", exact: true }),
+  ).toHaveValue("");
+  await select();
+  await history.click();
+  await expect(page.getByText(/Saved snapshot/)).toBeVisible();
+  await source.selectOption("second");
+  await expect(source).toHaveAttribute("title", longName);
+  await expect(filename).toBeVisible();
+  await expect(filename).toHaveText(longName);
+  expect(
+    await filename.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await expect(page.getByTestId("skeleton-fit-canvas")).toHaveCount(0);
+  await expect(
+    page.getByRole("combobox", { name: "Body", exact: true }),
+  ).toHaveValue("");
+  await expect(history).toHaveAttribute("aria-pressed", "false");
+  await source.selectOption("captures");
+  await expect(source).toHaveValue("captures");
+  await expect(filename).toHaveText("captures.json");
+  await select();
+  await history.click();
+  await expect(page.getByText(/Saved snapshot/)).toBeVisible();
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const camera = page.getByRole("combobox", { name: "Camera view" });
+  await camera.selectOption("side");
+  await expect(camera).toHaveValue("side");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await history.click();
+  await expect(page.getByRole("slider")).toBeVisible();
+});

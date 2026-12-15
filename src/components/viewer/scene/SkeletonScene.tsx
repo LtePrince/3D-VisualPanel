@@ -13,12 +13,11 @@ import {
   project,
   presetView,
   DEFAULT_VIEW,
-  CAMERA_ORIGIN,
-  SCENE_TARGET,
   GRID_STEP_MM,
   GRID_Y_MM,
   type SceneView,
 } from "@/lib/visualization/coordinates";
+import { sceneCanvas } from "@/lib/visualization/scene-canvas";
 
 // Extend the drawing surface without letting extra vertical space zoom or recenter the scene.
 function projectionHeight(canvas: HTMLCanvasElement): number {
@@ -73,40 +72,12 @@ export function SkeletonScene({
     c.width = w * ratio;
     c.height = h * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const colors = getComputedStyle(c),
-      token = (name: string) => colors.getPropertyValue(name).trim();
-    ctx.fillStyle = token("--scene");
-    ctx.fillRect(0, 0, w, h);
     const at = (p: [number, number, number]) =>
       project(p, camera, w, referenceHeight);
-    function line(a: [number, number, number], b: [number, number, number]) {
-      ctx!.beginPath();
-      ctx!.moveTo(...at(a));
-      ctx!.lineTo(...at(b));
-      ctx!.stroke();
-    }
-    if (settings.showGrid) {
-      ctx.strokeStyle = token("--grid");
-      ctx.lineWidth = 1;
-      // Calibrated p anchors the patch; d locates its height below the camera.
-      const [cx, cy, cz] = floor?.center ?? [0, GRID_Y_MM, 3000];
-      for (let x = -1500; x <= 1500; x += GRID_STEP_MM)
-        line([cx + x, cy, cz - 3000], [cx + x, cy, cz + 3000]);
-      for (let z = -3000; z <= 3000; z += GRID_STEP_MM)
-        line([cx - 1500, cy, cz + z], [cx + 1500, cy, cz + z]);
-      const [ox, oy] = at(CAMERA_ORIGIN);
-      ctx.strokeStyle = token("--secondary");
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(ox - 5, oy);
-      ctx.lineTo(ox + 5, oy);
-      ctx.moveTo(ox, oy - 5);
-      ctx.lineTo(ox, oy + 5);
-      ctx.stroke();
-      ctx.fillStyle = token("--secondary");
-      ctx.font = "10px ui-monospace, monospace";
-      ctx.fillText("CAMERA / 0", ox + 9, oy - 7);
-    }
+    const { token, line, circle, drawGrid, drawAxes } = sceneCanvas(ctx, at);
+    ctx.fillStyle = token("--scene");
+    ctx.fillRect(0, 0, w, h);
+    if (settings.showGrid) drawGrid(floor?.center, 1.5);
     if (body) {
       const points = body.positions.map(at);
       if (settings.showBones)
@@ -117,10 +88,7 @@ export function SkeletonScene({
           ctx.globalAlpha = weak ? 0.45 : 0.8;
           ctx.lineWidth = 2;
           ctx.setLineDash(weak ? [4, 5] : []);
-          ctx.beginPath();
-          ctx.moveTo(...points[a]);
-          ctx.lineTo(...points[b]);
-          ctx.stroke();
+          line(points[a], points[b]);
         }
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
@@ -131,45 +99,17 @@ export function SkeletonScene({
           ctx.fillStyle = weak ? token("--warning") : token("--accent");
           ctx.strokeStyle = ctx.fillStyle;
           ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(...p, i === joint ? 5 : 3, 0, 2 * Math.PI);
-          if (body.confidence[i] === 0) ctx.stroke();
-          else ctx.fill();
+          circle(p, i === joint ? 5 : 3, body.confidence[i] !== 0);
         });
       if (visible(joint) && (settings.showPoints || settings.showBones)) {
         ctx.strokeStyle = token("--text");
         ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(...points[joint], 9, 0, 2 * Math.PI);
-        ctx.stroke();
+        circle(points[joint], 9);
       }
     }
     ctx.font = "12px ui-monospace, monospace";
     ctx.lineWidth = 1.4;
-    const base: [number, number] = [w - 62, h - 48];
-    for (const [name, p, color] of [
-      ["X", [1, 0, 0], "--accent"],
-      ["Y", [0, 1, 0], "--warning"],
-      ["Z", [0, 0, 1], "--secondary"],
-    ] as const) {
-      const zero = at(SCENE_TARGET),
-        end = at(
-          SCENE_TARGET.map((v, k) => v + p[k] * 200) as [
-            number,
-            number,
-            number,
-          ],
-        );
-      const x = base[0] + end[0] - zero[0],
-        y = base[1] + end[1] - zero[1];
-      ctx.strokeStyle = token(color);
-      ctx.fillStyle = token(color);
-      ctx.beginPath();
-      ctx.moveTo(...base);
-      ctx.lineTo(x, y);
-      ctx.stroke();
-      ctx.fillText(name, x + 4, y - 4);
-    }
+    drawAxes([w - 62, h - 48], 200, 4);
   }, [body, camera, floor, joint, recording.edges, settings, visible]);
   useEffect(() => {
     draw();

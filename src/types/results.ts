@@ -16,6 +16,7 @@ export type Frame = {
 };
 export type Recording = {
   id: string;
+  sha256?: string | null;
   name: string;
   kind: "video" | "photo";
   jointNames: string[];

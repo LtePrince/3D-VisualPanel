@@ -7,6 +7,7 @@ const PAGES = [
   { href: "/recording", title: "RGBD recording", icon: "◉" },
   { href: "/offline", title: "RGBD inference", icon: "▷" },
   { href: "/keypoints-display", title: "Keypoints display", icon: "⌘" },
+  { href: "/skeleton-display", title: "Skeleton display", icon: "⬡" },
   { href: "/analysis", title: "Analysis", icon: "◈" },
   { href: "/resources", title: "Resources", icon: "▤" },
   { href: "/settings", title: "Settings", icon: "⚙" },

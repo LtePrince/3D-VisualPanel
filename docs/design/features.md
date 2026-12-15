@@ -2,29 +2,30 @@
 
 ## 1. Purpose and Goals
 
-3D-VisualPanel is the visualization frontend for 3D-PDSE, supporting RGBD acquisition, keypoint inspection, floor calibration, and back-surface research workflows. Extended skeletal estimation and general pose/motion metrics remain future backend capabilities to be presented when available.
+3D-VisualPanel is the visualization frontend for 3D-PDSE. It supports RGBD acquisition, keypoint inspection, single-frame SKEL fitting, floor calibration and back-surface research.
 
 This document defines current features and future interaction goals. Synchronized camera/keypoint overlays, real-time human analysis, and trajectory/metric dashboards remain planned. The [Chinese version](features_zh.md) is maintained alongside this document.
 
 ### Current Implementation Scope
 
 - Connect through the Next.js server's PDSE proxy and configure the resource directory, defaulting to backend `outputs`. The backend address is deployment configuration, not a browser preference. Discover JSON, RGBD video, complete photo folders, masks, saved floor references, and persisted photo-analysis runs through their backend endpoints.
-- Keypoints display lists existing skeleton JSON, supports references to backend-accessible JSON paths, and can open local files directly.
-- Play, seek, and step through keypoints; display 3D skeletons, joint coordinates, confidence, and validity; switch between multiple results.
+- Keypoints display lists keypoint JSON files, supports references to backend-accessible paths and opens local files directly.
+- Play, seek and step through keypoints. Inspect joint coordinates, confidence and validity across results.
+- Skeleton display asks PDSE to fit a fixed-shape SKEL model to keypoints from a photo or a paused recording frame. Saved fits can be reopened for comparison.
 - Record RGBD MKV or capture interval photo sequences through PDSE, sharing an RGB preview with acquisition. A photo is a complete RGB/depth/IR/metadata folder.
 - Upload or select RGBD videos/photos, invoke CPU/CUDA offline inference, inspect processed captures and separate mask output, and cancel inference.
 - Start/stop a calibration session, display IMU/depth points, request a stationary floor estimate, and inspect/download accepted backend results.
 - Analyze one inferred RGBD photo through Masks, Calibrated back point cloud, Surface contours, and Estimated spinal surface line stages, including rejection diagnostics and saved-run reopening.
-- Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations and analysis runs have dedicated discovery; they are not extra tabs in the generic Resources view.
+- Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations, saved SKEL fits and surface analyses appear in their own views.
 - Keep hidden entries and references in browser storage. PDSE stores no corresponding registry and performs actual resource I/O and deletion.
 
-Pure RGB inference, recorded RGB/depth playback, calibrated 2D keypoint overlays, real-time human analysis, video surface analysis/fusion, extended skeletal displays, and general posture/trajectory/asymmetry metrics remain planned. Existing RGB previews and torso-coordinate surface plots do not imply those capabilities.
+Pure RGB inference, continuous RGB/depth playback, calibrated 2D overlays, real-time human analysis, video surface analysis and fusion, personalized body shape estimation and general posture, trajectory and asymmetry metrics remain planned.
 
 ## 2. User Workflow
 
-Navigation follows the current UI: **Calibration**, **RGBD recording**, **RGBD inference**, **Keypoints display**, **Analysis**, **Resources**, and **Settings**. `/` redirects to `/keypoints-display`.
+The sidebar lists **Calibration**, **RGBD recording**, **RGBD inference**, **Keypoints display**, **Skeleton display**, **Analysis**, **Resources** and **Settings** in that order. `/` redirects to `/keypoints-display`.
 
-Current workflow: configure service/resources → calibrate the fixed camera pose when a floor reference is needed → stop calibration → record/capture or upload RGBD data → offline inference → inspect keypoints/masks → optionally analyze one back-facing photo → inspect/download saved surface results. Opening an existing local keypoint JSON requires no backend. Source selection alone does not submit work.
+Choose a resource directory and calibrate the fixed camera if needed. Capture or upload RGBD data, run offline inference and inspect the keypoints and masks. From there, fit a skeleton to one frame or analyze the back surface of a single rear-view photo. Opening a local keypoint JSON requires no backend. Selecting an input does not start a task.
 
 The following end-to-end workflow remains a goal for future RGB and real-time extensions:
 
@@ -34,7 +35,7 @@ The following end-to-end workflow remains a goal for future RGB and real-time ex
 4. View original images, 2D keypoints, 3D skeletons, posture states, and relevant metrics synchronously.
 5. End acquisition or analysis, replay specific frames and time intervals, and inspect or export results.
 
-Current input is one source at a time. Keypoints display supports selection among multiple bodies returned by inference; photo back-surface analysis requires exactly one unambiguous tracked person. Extended skeleton structures and multi-person surface workflows remain planned.
+Each view uses one input at a time. Both keypoint and skeleton views support choosing a person in a multi-person frame. Back-surface analysis requires one unambiguous tracked person.
 
 ## 3. Input and Session Management
 
@@ -43,7 +44,7 @@ Current input is one source at a time. Keypoints display supports selection amon
 - Switch recording controls between video and interval photography without starting/stopping a task. Share color/depth selections, validate depth/FPS combinations, and show captured/requested photo counts.
 - Preview RGB during acquisition; after a photo sequence, show its last saved RGB image until the backend preview deadline. Missing/stale frames clear the preview.
 - Select Photo/Video on RGBD inference. Upload one complete photo folder or MKV, or select a valid existing resource. Photo inference processes one frame; transfer percentages and inference capture counts remain separate.
-- Show task progress through shared job SSE, with snapshots on entry, reconnect, completion, and explicit actions rather than fixed job polling. Recording, photography, inference, calibration, and surface analysis share backend task exclusion.
+- Show task progress through shared job SSE, with snapshots on entry, reconnect, completion, and explicit actions rather than fixed job polling. Recording, photography, inference, calibration, SKEL fitting and surface analysis share one active job slot on PDSE.
 
 ### 3.2 Current Floor Calibration
 
@@ -64,7 +65,7 @@ Leaving the page requests camera closure. Stream loss clears live readings and p
 
 ### 4.1 Image Display
 
-Current image views are the acquisition RGB preview, the last captured photo preview, and the original RGB photo beside its depth-aligned person mask in an expanded completed Analysis stage. RGB and mask images use different coordinate systems and are not overlaid. Video/photo keypoint inspection is a 3D result view, not original-image playback. The following synchronized overlays and depth-image views remain planned.
+The acquisition page previews RGB and the last captured photo. Analysis shows the original photo beside its depth-aligned mask. **Skeleton display** offers a collapsible, resizable RGB preview of a photo or paused frame. A saved fit requests its own original capture. If the source is missing or the frame ID, timestamp or camera calibration differs, the preview shows **RGB unavailable**. Failed requests can be retried.
 
 - Show live or offline color images with optional person boundaries, keypoint names and positions, and skeleton connections.
 - Provide visibility controls for keypoints, connections, labels, and quality markers.
@@ -84,11 +85,21 @@ Current playback follows keypoint capture timestamps. Photo analysis checks orig
 
 ## 5. 2D and 3D Skeleton Visualization
 
-Current Keypoints display provides timestamp-based video-result playback and static photo-result inspection, body/joint selection, confidence/validity, orbit/pan/zoom, front/side/top presets, JSON export, and viewport PNG export. Missing-body frames clear the skeleton.
+Current Keypoints display provides timestamp-based video-result playback and static photo-result inspection, body/joint selection, confidence/validity, orbit/pan/zoom, front/side/top presets, JSON export, and viewport PNG export. Missing-body frames clear the skeleton. Recording metadata and capture details occupy separate columns. Photo metadata appears once in the right-hand **Current photo** section.
 
 Prefer the floor reference embedded in the loaded JSON; otherwise use the newest saved accepted reference with a labelled pose-match warning. Drawing, picking, and Inspector coordinates use the same floor-aligned rotation with +Y opposite `n`, the camera origin retained, and the grid centered at rotated `p` at Y=`d` for a unit normal. Without a reference, retain depth-camera coordinates and the explicitly uncalibrated Y=1200 mm grid. Export preserves the original model positions and embedded reference.
 
-The following requirements cover both current 3D inspection and future 2D, back-view preset, body-segment, and extended-skeleton displays:
+**Skeleton display** (`/skeleton-display`) requests a single-frame SKEL fit from PDSE using a saved `pdse.keypoints.v1` file with confidence and validity for all 32 K4ABT joints. A new fit requires CUDA on PDSE. Select a photo or pause a recording. Choose a person if the frame contains several, then select an available model version and gender template.
+
+- **Fit skeleton** starts the fit. **Cancel fit** remains available after seeking. Changing the source, frame or person clears the displayed fit. A completed job opens automatically only if the selection still matches.
+- **Refresh** reloads the current backend JSON, floor references, available models and saved fits. If the file content changes at the same path, the previous body and fit selections clear. They persist when the content is unchanged. A failed reread removes the stale preview. The panel distinguishes a failed model request from an empty model list. Use **Refresh** to retry.
+- **Skeleton files** lists saved fits in the resource directory. Open them while playback is paused, even if model weights are unavailable. **Current source** requires matching file content, frame ID, timestamp and body ID. A **Saved snapshot** uses its own observations and hides the current timeline. While the snapshot loads or if it fails, the viewer hides the current person's joints and RGB. Select the same entry again to return to keypoints.
+
+**Display layers** toggles confidence-coded K4ABT points, the 24 SKEL joints, bone connections, skeleton and skin wireframes, residuals and the reference grid. Selecting a mapped joint shows its final error in millimeters. Layer choices persist across source changes on the page. Export the fit as JSON or the viewport as PNG.
+
+**Fit quality** starts collapsed and opens when a fit loads. It compares errors against SDK observations before and after fitting (mm) and shows the constraint count, stop reason and warnings. The model estimates unobserved joints. The current solver keeps the head pose fixed relative to the torso.
+
+The following requirements cover current 3D inspection and planned 2D, body-segment and extended-skeleton views.
 
 - The 2D view shows how keypoints and skeletons correspond to the original image, with zoom for local inspection.
 - The 3D view shows the head and neck, torso, pelvis, and limbs, supporting rotation, zoom, pan, and view reset.
@@ -132,9 +143,9 @@ The surface line estimates visible depth structure rather than vertebral anatomy
 
 ## 7. Playback, Recording, and Export
 
-Current playback controls operate on keypoint JSON timestamps, not recorded RGB/depth media. Photo results are static; live acquisition is controlled separately. JSON export preserves source data, and PNG export captures the 3D viewport. Surface artifacts are downloaded from PDSE. Local JSON imports are in memory and must be reopened after navigation/reload.
+Current playback controls operate on keypoint JSON timestamps, not recorded RGB/depth media. Photo results are static; live acquisition is controlled separately. JSON export preserves source data, and PNG export captures the 3D viewport. Surface artifacts are downloaded from PDSE. Local imports stay in memory during **Refresh**. Reopen them after leaving the page or reloading the browser.
 
-Resources has separate JSON, video, photo, and masks views. Photo/masks uploads select complete folders; downloads return whole-group ZIPs. Remove from list, restore, and external references affect browser storage only. Confirmed deletion calls PDSE with the exact file/group path. Deleting masks preserves source and keypoints. Calibration and analysis discovery use dedicated endpoints rather than extra resource tabs.
+Resources has separate JSON, video, photo, and masks views. Photo/masks uploads select complete folders; downloads return whole-group ZIPs. Remove from list, restore, and external references affect browser storage only. Confirmed deletion calls PDSE with the exact file/group path. Deleting masks preserves source and keypoints. PDSE provides separate endpoints for saved calibrations, SKEL fits and surface analyses.
 
 Saved synchronized media sessions, interval metric export, and the remaining media-playback requirements below are future extensions:
 
@@ -181,6 +192,7 @@ The current workflows meet the following functional scope:
 
 - Resource discovery, hiding/references, complete photo/masks transfer, exact-path deletion confirmation, and settings persistence preserve the frontend/backend ownership boundary.
 - Video keypoint playback and static photo inspection preserve timestamps, topology, bodies, quality, no-body states, common scale, view state, and original JSON export. Embedded floor references override the latest fallback; display transforms do not rewrite results.
+- Single-frame SKEL fitting supports cancellation and reopening saved results. Changing the input or encountering a failed snapshot must never display another person's joints or RGB as the selected fit.
 - Video recording and interval photography share RGB preview and expose correct stop/save behavior, photo counts, stale-frame cleanup, and task errors.
 - Photo/MKV inference separates transfer progress from processed captures, exposes CPU/CUDA choices and cancellation, and refreshes resources after completion.
 - Calibration shows actual timestamped IMU/depth updates, collection/fitting/rejection/acceptance, units and original n/p/d, and releases its session on stop/navigation. Stream loss removes live data.
@@ -190,7 +202,7 @@ The current workflows meet the following functional scope:
 
 ### 10.2 Planned Scope
 
-Future RGB analysis, synchronized image overlays, live human analysis, video surface fusion, extended skeletal displays, and general motion metrics retain the following goals:
+Future RGB analysis, synchronized overlays, live human analysis, video surface fusion, personalized body shape estimation and general motion metrics retain the following goals.
 
 - Both RGB and RGBD analysis can be started through the interface, with clear input and execution states.
 - Live or offline images and keypoint overlays correspond to the same frame, with synchronized 3D skeletons and metrics.

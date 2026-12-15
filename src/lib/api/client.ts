@@ -13,12 +13,12 @@ export function apiUrl(
   });
   return `/api/v1${route}?${params}`;
 }
-export async function api<T>(
+export async function apiResponse(
   settings: Settings,
   route: string,
   options: RequestInit = {},
   query: Record<string, string> = {},
-): Promise<T> {
+): Promise<Response> {
   const res = await fetch(apiUrl(settings, route, query), {
     ...options,
     signal: options.signal ?? AbortSignal.timeout(10000),
@@ -36,7 +36,30 @@ export async function api<T>(
         : JSON.stringify(data.detail || `HTTP ${res.status}`),
     );
   }
-  return res.json();
+  return res;
+}
+export async function api<T>(
+  settings: Settings,
+  route: string,
+  options: RequestInit = {},
+  query: Record<string, string> = {},
+): Promise<T> {
+  return (await apiResponse(settings, route, options, query)).json();
+}
+export async function readKeypointSource(
+  settings: Settings,
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ raw: unknown; sha256: string | null }> {
+  const response = await apiResponse(
+    settings,
+    "/resources/file",
+    { signal },
+    { path, fingerprint: "sha256" },
+  );
+  // Only the explicit strong content digest identifies the bytes used for fitting.
+  const tag = response.headers.get("etag")?.match(/^"([a-f0-9]{64})"$/i);
+  return { raw: await response.json(), sha256: tag?.[1].toLowerCase() ?? null };
 }
 export const listResources = (settings: Settings, signal?: AbortSignal) =>
   api<{ directory: string; items: Resource[] }>(settings, "/resources", {

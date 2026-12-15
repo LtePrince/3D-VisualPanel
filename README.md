@@ -1,12 +1,13 @@
 # 3D-VisualPanel
 
-A dark React/Next.js workbench for 3D-PDSE keypoint playback, RGBD acquisition, offline inference, and resource management.
+A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL inspection, RGBD acquisition, offline inference, and resource management.
 
 ## Pages
 
 | Route | Function |
 | --- | --- |
-| `/keypoints-display` | Discover skeleton JSON in the resource directory, open results, and inspect/play 3D keypoints |
+| `/keypoints-display` | Play recorded keypoints or inspect a single photo, joint confidence and calibration |
+| `/skeleton-display` | Fit one SKEL pose, compare saved wireframes and check the matching RGB photo or paused frame |
 | `/analysis` | Select an inferred RGBD photo and inspect masks, a calibrated back cloud, contours, and an estimated spinal surface line |
 | `/calibration` | Inspect live IMU and 3D depth points, calibrate a horizontal floor, and download n/p/d with millimetre units |
 | `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
@@ -18,13 +19,33 @@ A dark React/Next.js workbench for 3D-PDSE keypoint playback, RGBD acquisition, 
 
 Videos and photos share a fixed projection and millimeter scale. Each drawing surface fills the available height down to its bottom legend; their lower boundaries may differ. Extra height extends the visible area without changing scene scale or position. Opening files never recenters the skeleton or fits a new bounding box. Actual position differences and movement remain visible. Camera orbit, pan and zoom persist across file/mode switches; **Reset view** restores the common default. The camera optical center remains `[0,0,0]`.
 
-Keypoints display first uses the `floor_calibration` embedded in its JSON. For files without one, it defaults to the latest accepted reference in the configured resource directory. Skeletons, picking and inspector coordinates use the same right-handed rotation as the point-cloud preview: **+Y = -n (down)**, with the camera origin retained. The 250 mm grid is centered at the rotated `p` and lies at `Y = d` mm for a unit normal. The inspector identifies whether the reference came from the file or the latest saved calibration, with its camera serial, creation time and original n/p/d. **Refresh** also reloads saved references. A file's embedded reference takes priority even when a newer calibration exists or the service is unavailable. Without any reference, the viewer retains camera coordinates and the explicitly labeled, uncalibrated `Y=1200 mm` grid. JSON export preserves source joint positions and embedded metadata; preview rotation never rewrites the result.
+**Keypoints display** shows the recording summary on the left and current capture details on the right. Photo metadata appears once under **Current photo** on the right.
 
-The source-panel **Videos / Photos** switch separates recording results from single-photo results using JSON `input_type` metadata. Photos render as static 3D skeletons with joint/body selection, coordinates, confidence, view controls and exports; no-body results remain inspectable. Photo mode has no playback timeline. Local imports and backend references select their matching mode automatically. A one-frame recording remains a video; official sample JSON without input-type metadata defaults to video. Use **Refresh** in the page heading to reload resource discovery, and the Resources page for file management.
+The viewer first uses the `floor_calibration` embedded in its JSON. For files without one, it defaults to the latest accepted reference in the configured resource directory. Drawing, picking and inspected keypoint positions use the same right-handed rotation as the point-cloud preview, with **+Y = -n (down)** and the camera origin retained. The 250 mm grid is centered at the rotated `p` and lies at `Y = d` mm for a unit normal. **Coordinate system** shows the calibration source, camera serial number and calibration time. **Refresh** also reloads saved references. A file's embedded reference takes priority even when a newer calibration exists or the service is unavailable. Without any reference, the viewer retains camera coordinates and the explicitly labeled, uncalibrated `Y=1200 mm` grid. JSON export preserves source joint positions and embedded metadata.
+
+The source-panel **Videos / Photos** switch separates recording results from single-photo results using JSON `input_type` metadata. Photos render as static 3D skeletons with joint/body selection, coordinates, confidence, view controls and exports; no-body results remain inspectable. Photo mode has no playback timeline. Local imports and backend references select their matching mode automatically. A one-frame recording remains a video; official sample JSON without input-type metadata defaults to video. Use **Refresh** to reload the resource list, saved floor references and the current backend JSON. Browser-local files stay in memory. Manage files in **Resources**.
+
+## Single-frame SKEL fitting
+
+Open **Skeleton display** directly below **Keypoints display**. Use **Keypoints display** to import JSON, manage references, inspect raw joints and export the source JSON. Use **Resources** to upload or manage files on PDSE.
+
+1. In **KEYPOINT JSON**, choose **Videos** or **Photos** and select a visible `pdse.keypoints.v1` file. For a recording, pause at the desired frame. The timeline counts from one. Fitting uses the capture ID stored in the JSON.
+2. Under **SKEL FIT**, choose **Body**, **Version** and **Gender**. A multi-person frame requires an explicit selection. The template comes from the weights installed on PDSE. New fits require CUDA.
+3. Select **Fit skeleton**. The panel shows elapsed time and offers **Cancel fit** while the worker runs. PDSE shares one active job slot across acquisition, inference, calibration, surface analysis and fitting.
+4. The completed fit opens if the selection still matches. Use **SKELETON FILES** on the right to reopen complete, accessible fits, newest first. Reopening a fit requires neither weights nor the source JSON. A fit from another source opens with its own observation. Click the selected fit again to return to the current keypoints.
+5. All seven **DISPLAY LAYERS** controls are available from the start. Your choices carry over when you open or close a fit. SKEL joints, wireframes and residuals appear once their data is available. Choose **Front**, **Side**, **Back**, **Top** or **Orbit** to inspect the same acquisition. Meshes require native WebGL2.
+
+Use **Refresh** to retry model discovery and reload the saved fits and current backend input. If another file replaces the JSON at the same path, check the frame and select the person again.
+
+The **RGB** window shows the original photo or paused recording frame. Enlarge or collapse it independently of the 3D view. Missing media or a mismatch in capture ID, timestamp or camera calibration shows **RGB unavailable**. The 3D view stays usable.
+
+**FIT QUALITY** at the bottom left starts collapsed. It opens automatically when a new or saved fit loads, compares errors before and after fitting, and can be collapsed again. Click a joint to highlight it in the 3D view. Pelvis diagnostics stay separate. Check the optimization warning if the solver reached its iteration limit. Residuals measure agreement with SDK estimates. The solver keeps the template shape fixed and cannot fit independent head turns. The result cannot establish anatomical accuracy.
+
+**Export fit JSON** becomes available when a fit loads and downloads its saved manifest. **PNG** captures the 3D view. PDSE keeps both OBJ files alongside the manifest in `skeletons/<id>/` under the selected resource directory.
 
 ## Photo back-surface analysis
 
-**Analysis** appears immediately after **Keypoints display** in navigation. Its source card selects **Video** or **Photo** and lists valid, visible resources from the configured PDSE directory, including browser-local references. The first available resource is selected by default; each input type remembers its explicit selection while switching. The second row shows matched **Masks** and **Keypoints JSON** names in disabled, gray select boxes, without full paths. **Refresh files** reloads discovery; missing or hidden selections fall back to the first available source, or clear when none remain. Changing the service or resource directory resets the selection.
+**Analysis** appears immediately after **Skeleton display** in navigation. Its source card selects **Video** or **Photo** and lists valid, visible resources from the configured PDSE directory, including browser-local references. The first available resource is selected by default; each input type remembers its explicit selection while switching. The second row shows matched **Masks** and **Keypoints JSON** names in disabled, gray select boxes, without full paths. **Refresh files** reloads discovery; missing or hidden selections fall back to the first available source, or clear when none remain. Changing the service or resource directory resets the selection.
 
 Matching uses the original video filename stem or complete photo folder name followed by `-masks-` / `-keypoints-`. The newest valid, visible masks group is selected; its index's keypoint reference takes priority so repeated runs remain paired. If that referenced JSON is unavailable, the box shows no match instead of selecting another run. Without masks, the newest matching JSON is shown. Existing JSON source metadata also supports legacy names. Selection alone does not upload files or submit jobs.
 
@@ -103,7 +124,7 @@ npx playwright install chromium
 npm test
 ```
 
-The suite includes pure parser/geometry tests and browser tests with mocked API/SSE responses. It covers resource discovery, time alignment, references/hiding, exact delete requests, photo/MKV/masks transfer, acquisition/inference controls, calibration, all four photo-analysis stages, settings, and narrow layouts. Backend tests separately exercise temporary files and simulated SDK processes.
+The suite includes pure parser/geometry tests and browser tests with mocked API/SSE responses. It covers resource discovery, time alignment, references/hiding, exact delete requests, photo/MKV/masks transfer, acquisition/inference controls, calibration, all four photo-analysis stages, settings, and narrow layouts. SKEL tests cover request identity, history, cancellation, OBJ indices, depth-camera and calibrated projections, point selection and playback changes. Backend tests separately exercise temporary files and simulated SDK processes.
 
 The full suite also requires `python3` and a sibling `../3D-PDSE/src` checkout: `tests/masks.spec.ts` invokes the backend's standard-library mask validator against the browser-generated ZIP. No running backend or SDK is needed for that transfer-contract test. This is a test dependency; the deployed frontend communicates with PDSE through HTTP rather than importing its Python source.
 

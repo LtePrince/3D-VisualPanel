@@ -1,0 +1,116 @@
+import type { SkeletonFitState } from "@/hooks/useSkeletonFit";
+import type { SkeletonLayers } from "@/types/skeleton";
+import { downloadResult } from "@/lib/export/download";
+import styles from "./SkeletonResultsPanel.module.css";
+
+const fitControls = [
+  ["observation", "K4ABT joints"],
+  ["joints", "SKEL joints"],
+  ["connections", "Bone connections"],
+  ["skeletonMesh", "Skeleton mesh"],
+  ["skinMesh", "Skin mesh"],
+  ["residuals", "Residuals"],
+  ["grid", "Reference grid"],
+] as const;
+
+type SkeletonResultsPanelProps = {
+  state: SkeletonFitState;
+  layers: SkeletonLayers;
+  onLayersChange: (layers: SkeletonLayers) => void;
+  opening: boolean;
+};
+
+export function SkeletonResultsPanel({
+  state,
+  layers,
+  onLayersChange,
+  opening,
+}: SkeletonResultsPanelProps) {
+  const { runs, selected, fit, playing, loading, fileError } = state;
+  const sourceLabel = state.standalone ? "Saved snapshot" : "Current source";
+  const exportFit =
+    fit && selected ? () => downloadResult(fit, selected.id) : undefined;
+  return (
+    <aside aria-label="Skeleton results" className={styles.results}>
+      <div className="panel-heading">
+        <h2 className="eyebrow">SKELETON FILES</h2>
+        <span className="muted text-xs">
+          {loading ? "Loading…" : selected ? sourceLabel : runs.length}
+        </span>
+      </div>
+      <div className={styles.files}>
+        <div className={`source-list ${styles.list}`} aria-label="Saved fits">
+          {runs.map((run, index) => {
+            const active = run.id === selected?.id;
+            return (
+              <button
+                key={run.id}
+                className={`source-item ${styles.file} ${active ? "selected" : ""}`}
+                title={run.id + "\n" + run.keypoints_file}
+                aria-label={"Open fit " + run.id}
+                aria-pressed={active}
+                disabled={playing || opening}
+                onClick={() => (active ? state.close() : state.open(run.id))}
+              >
+                <span className="source-index mono">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span>
+                  <strong>{run.id}</strong>
+                  <small>
+                    {run.gender === "female" ? "Female" : "Male"} · v
+                    {run.version}
+                  </small>
+                  <small>
+                    Frame {run.frame_id} · Body {run.body_id}
+                  </small>
+                </span>
+                {active && (
+                  <span aria-hidden className="source-arrow">
+                    ✓
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {!runs.length && !fileError && (
+          <p className="hint">{loading ? "Loading files…" : "No saved fits"}</p>
+        )}
+        {fileError && (
+          <p className={styles.error} role="alert">
+            {fileError}
+          </p>
+        )}
+      </div>
+      <div className={styles.display}>
+        <div className="section-divider" />
+        <h2 className="eyebrow">DISPLAY LAYERS</h2>
+        <div className="layer-controls">
+          {fitControls.map(([key, label]) => (
+            <label key={key} className="check-row">
+              <input
+                type="checkbox"
+                checked={layers[key]}
+                onChange={(event) =>
+                  onLayersChange({
+                    ...layers,
+                    [key]: event.currentTarget.checked,
+                  })
+                }
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <button
+          className="export-button"
+          disabled={!exportFit}
+          onClick={exportFit}
+        >
+          Export fit JSON ↓
+        </button>
+      </div>
+    </aside>
+  );
+}

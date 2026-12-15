@@ -1,7 +1,7 @@
 import type { Point3 } from "../../types/results";
 
 export type SceneView = {
-  preset: "orbit" | "front" | "side" | "top";
+  preset: "orbit" | "front" | "side" | "back" | "top";
   yaw: number;
   pitch: number;
   zoom: number;
@@ -28,7 +28,7 @@ export function presetView(preset: SceneView["preset"]): SceneView {
   return {
     ...DEFAULT_VIEW,
     preset,
-    yaw: preset === "side" ? Math.PI / 2 : 0,
+    yaw: preset === "side" ? Math.PI / 2 : preset === "back" ? Math.PI : 0,
     pitch: preset === "top" ? Math.PI / 2 : 0,
   };
 }
@@ -39,6 +39,17 @@ export function project(
   width: number,
   height: number,
 ): [number, number] {
+  const [x, y] = projectWithDepth(p, camera, width, height);
+  return [x, y];
+}
+
+/** The first two components are CSS pixels. Depth increases away from the viewer in mm. */
+export function projectWithDepth(
+  p: Point3,
+  camera: SceneView,
+  width: number,
+  height: number,
+): Point3 {
   const [x, y, z] = p.map((v, k) => v - SCENE_TARGET[k]);
   const rx = x * Math.cos(camera.yaw) + z * Math.sin(camera.yaw),
     rz = -x * Math.sin(camera.yaw) + z * Math.cos(camera.yaw);
@@ -48,5 +59,6 @@ export function project(
   return [
     width / 2 + rx * scale + camera.panX,
     height / 2 + ry * scale + camera.panY,
+    y * Math.sin(camera.pitch) + rz * Math.cos(camera.pitch),
   ];
 }
