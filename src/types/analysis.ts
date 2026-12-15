@@ -32,7 +32,7 @@ export type AnalysisManifest = {
 export type MaskPreview = {
   width: number;
   height: number;
-  labels_base64: string;
+  labels: string;
   selected_label: number;
   frame_id: number;
   body_id: number;
@@ -107,4 +107,12 @@ export type SpinalReference = {
     observed_rows: number;
     interpolated_rows: number;
   };
+};
+
+export type AnalysisArtifacts = {
+  "mask-preview.json": MaskPreview;
+  "cloud-preview.json": CloudPreview;
+  "contours-preview.json": ContoursPreview;
+  "height-contours.json": HeightContours;
+  "reference-line.json": SpinalReference;
 };

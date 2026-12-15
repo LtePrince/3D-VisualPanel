@@ -18,11 +18,8 @@ test.afterEach(() => {
 
 test("browser API URLs stay same-origin even with an old stored service URL", () => {
   const path = "/workspace/3D-PDSE/outputs/photos/背部 photo";
-  const result = apiUrl(
-    { ...DEFAULT_SETTINGS, serviceUrl: "http://old-host:8000" },
-    "/resources/file",
-    { path },
-  );
+  const settings = { ...DEFAULT_SETTINGS, serviceUrl: "http://old-host:8000" };
+  const result = apiUrl(settings, "/resources/file", { path });
   assert(result.startsWith("/api/v1/resources/file?"));
   const url = new URL(result, "http://localhost:13000");
   assert.equal(url.origin, "http://localhost:13000");

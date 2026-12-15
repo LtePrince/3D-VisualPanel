@@ -12,6 +12,12 @@ export type SkeletonSelection = {
   timestamp_usec: number;
   body_id: number;
 };
+export type RgbSource = {
+  path: string;
+  frame_id: number;
+  timestamp_usec: number;
+  camera_calibration_id: string;
+};
 export type SkeletonRun = SkeletonTemplate &
   Omit<SkeletonSelection, "path"> & {
     id: string;

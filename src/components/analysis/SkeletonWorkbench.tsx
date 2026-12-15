@@ -13,11 +13,11 @@ import { SkeletonScene } from "@/components/viewer/scene/SkeletonScene";
 import { Timeline } from "@/components/playback/Timeline";
 import { PageHeading } from "@/components/layout/PageHeading";
 import type { JointSelection, SkeletonLayers } from "@/types/skeleton";
-import { getSkeletonSelection } from "@/lib/results/skeleton";
+import { getSkeletonSelection, resolveRgbSource } from "@/lib/results/skeleton";
 import { useSkeletonFit } from "@/hooks/useSkeletonFit";
 import { SkeletonFitPanel } from "./SkeletonFitPanel";
 import { SkeletonFitInspector } from "@/components/viewer/details/SkeletonFitInspector";
-import { resolveRgbSource, SkeletonRgbPreview } from "./SkeletonRgbPreview";
+import { SkeletonRgbPreview } from "./SkeletonRgbPreview";
 import rgbStyles from "./SkeletonRgbPreview.module.css";
 
 const SkeletonFitScene = dynamic(() =>

@@ -85,7 +85,7 @@ export async function readSkeletonFit(
 }
 
 export async function readSkeletonMesh(
-  settings: Settings,
+  settings: Pick<Settings, "resourceDir">,
   id: string,
   kind: "skeleton" | "skin",
   signal?: AbortSignal,

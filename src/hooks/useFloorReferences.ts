@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
-import { api } from "@/lib/api/client";
-import { parseFloorReferences } from "@/lib/api/calibration";
+import { listFloorReferences } from "@/lib/api/jobs";
 import { watchJobEvents } from "@/lib/api/job-events";
 import type { FloorReference } from "@/types/calibration";
 
@@ -17,11 +16,7 @@ export function useFloorReferences() {
     const controller = new AbortController();
     request.current = controller;
     try {
-      const data = parseFloorReferences(
-        await api<unknown>(settings, "/calibrations", {
-          signal: controller.signal,
-        }),
-      );
+      const data = await listFloorReferences(settings, controller.signal);
       if (!controller.signal.aborted) {
         setItems(data);
         setError("");

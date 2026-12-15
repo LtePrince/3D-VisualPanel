@@ -18,7 +18,7 @@ async function loadRecording(
   settings: Settings,
   item: Pick<Resource, "path" | "name" | "id">,
   fingerprint: boolean,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<Recording> {
   if (!fingerprint) {
     return parseRecording(
@@ -51,8 +51,27 @@ export function useKeypointSources({
     [path, setPath] = useState("");
   const [overrides, setOverrides] = useState<Partial<Settings>>({});
   const [view, setView] = useState(DEFAULT_VIEW);
-  const input = useRef<HTMLInputElement>(null),
-    generation = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+      pending.current = null;
+    },
+    [],
+  );
+
+  function cancelSelection() {
+    pending.current?.abort();
+    pending.current = null;
+    setOpening(false);
+  }
+  function beginSelection() {
+    cancelSelection();
+    pending.current = new AbortController();
+    setError("");
+    return pending.current.signal;
+  }
   const display = useMemo(
     () => ({ ...settings, ...overrides }),
     [settings, overrides],
@@ -82,9 +101,10 @@ export function useKeypointSources({
     firstId = sources[0]?.id,
     firstName = sources[0]?.name;
   useEffect(() => {
-    if (active || !firstPath || !firstId || !firstName) return;
+    if (active || pending.current || !firstPath || !firstId || !firstName)
+      return;
     const controller = new AbortController();
-    const token = ++generation.current;
+    pending.current = controller;
     loadRecording(
       settings,
       { path: firstPath, name: firstName, id: firstId },
@@ -92,7 +112,7 @@ export function useKeypointSources({
       controller.signal,
     )
       .then((result) => {
-        if (!controller.signal.aborted && generation.current === token) {
+        if (!controller.signal.aborted) {
           setRecordings((current) =>
             current.some((r) => r.id === result.id)
               ? current
@@ -104,22 +124,23 @@ export function useKeypointSources({
         }
       })
       .catch((e) => {
-        if (!controller.signal.aborted && generation.current === token)
-          setError(String(e));
+        if (!controller.signal.aborted) setError(String(e));
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (pending.current === controller) pending.current = null;
+    };
   }, [active, firstPath, firstId, firstName, settings, viewKind, fingerprint]);
   function switchKind(next: Recording["kind"]) {
-    generation.current++;
+    cancelSelection();
     onSourceChange();
     playback.seek(0);
     setJoint(0);
     setError("");
-    setOpening(false);
     setViewKind(next);
   }
   function activate(next: Recording) {
-    generation.current++;
+    cancelSelection();
     const time =
         recording?.frames[Math.min(playback.index, recording.frames.length - 1)]
           .time ?? 0,
@@ -134,15 +155,13 @@ export function useKeypointSources({
         ? nearestFrame(next, time)
         : 0,
     );
-    setOpening(false);
   }
   async function openResource(item: Resource) {
-    const token = ++generation.current;
-    setError("");
+    const signal = beginSelection();
     setOpening(true);
     try {
-      const next = await loadRecording(settings, item, fingerprint);
-      if (generation.current !== token) return;
+      const next = await loadRecording(settings, item, fingerprint, signal);
+      if (signal.aborted) return;
       // A resource ID identifies a path. Only the digest identifies a saved fit's input.
       if (
         active === item.id &&
@@ -156,26 +175,27 @@ export function useKeypointSources({
       ]);
       activate(next);
     } catch (e) {
-      if (generation.current !== token) return;
+      if (signal.aborted) return;
       if (active === item.id) removeLoaded(item.id);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (generation.current === token) setOpening(false);
+      if (!signal.aborted) cancelSelection();
     }
   }
   async function openFiles(files: FileList | null) {
     if (!files?.length) return;
-    const token = ++generation.current;
-    setError("");
+    const signal = beginSelection();
     const accepted: Recording[] = [],
       errors: string[] = [];
     for (const file of Array.from(files)) {
       try {
         if (file.size > 50 * 1024 * 1024)
           throw Error("JSON exceeds the 50 MB viewer limit.");
+        const content = await file.text();
+        if (signal.aborted) return;
         accepted.push(
           parseRecording(
-            JSON.parse(await file.text()),
+            JSON.parse(content),
             file.name,
             `local-${crypto.randomUUID()}`,
           ),
@@ -186,7 +206,8 @@ export function useKeypointSources({
         );
       }
     }
-    if (generation.current !== token) return;
+    if (signal.aborted) return;
+    pending.current = null;
     setError(errors.join(" "));
     if (accepted.length) {
       setRecordings((current) => [...current, ...accepted]);
@@ -196,12 +217,16 @@ export function useKeypointSources({
   }
   async function reference(e: React.FormEvent) {
     e.preventDefault();
+    const signal = beginSelection();
     try {
-      setError("");
       const item = await library.reference(path);
-      setPath("");
+      // Keep the reference in the library even if another file now has focus.
+      if (signal.aborted) return;
+      setPath((current) => (current === path ? "" : current));
       await openResource(item);
     } catch (e) {
+      if (signal.aborted) return;
+      pending.current = null;
       setError(e instanceof Error ? e.message : String(e));
     }
   }
@@ -216,11 +241,10 @@ export function useKeypointSources({
   function removeLoaded(id: string) {
     setRecordings((current) => current.filter((r) => r.id !== id));
     if (active === id) {
-      generation.current++;
+      cancelSelection();
       playback.seek(0);
       setJoint(0);
       onSourceChange();
-      setOpening(false);
       setActiveIds((current) => ({ ...current, [viewKind]: "" }));
     }
   }

@@ -2,10 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useJobs } from "./useJobs";
-import { api, apiUrl, stopJob } from "@/lib/api/client";
-import { parseCalibrationSnapshot } from "@/lib/api/calibration";
+import { stopJob } from "@/lib/api/client";
+import {
+  calibrateFloor,
+  readCalibration,
+  startCalibration,
+  watchCalibration,
+} from "@/lib/api/jobs";
 import type { CalibrationSnapshot } from "@/types/calibration";
-import { jobActive, type Job } from "@/types/resources";
+import { jobActive } from "@/types/resources";
 import type { Settings } from "@/types/results";
 
 export function useCalibration() {
@@ -30,10 +35,7 @@ export function useCalibration() {
       const current = owned.current;
       if (!current) return;
       owned.current = null;
-      void fetch(apiUrl(current.settings, `/jobs/${current.id}/stop`), {
-        method: "POST",
-        keepalive: true,
-      }).catch(() => {});
+      void stopJob(current.settings, current.id, true).catch(() => {});
     };
     window.addEventListener("pagehide", release);
     return () => {
@@ -45,11 +47,9 @@ export function useCalibration() {
 
   useEffect(() => {
     if (!id) return;
-    const controller = new AbortController();
     if (!active) {
-      void api<CalibrationSnapshot>(settings, `/jobs/${id}/calibration`, {
-        signal: controller.signal,
-      })
+      const controller = new AbortController();
+      void readCalibration(settings, id, controller.signal)
         .then((data) => {
           if (!controller.signal.aborted) setSnapshot(data);
         })
@@ -58,24 +58,16 @@ export function useCalibration() {
     }
     owned.current = { settings, id };
     let seenAt = Date.now();
-    const stream = new EventSource(
-      apiUrl(settings, `/jobs/${id}/calibration/events`),
-    );
     const clearLive = () =>
       setSnapshot((current) =>
         current?.session_id === id
           ? { ...current, status: "stale", imu: null, cloud: null }
           : current,
       );
-    stream.addEventListener("calibration-update", (event) => {
-      try {
-        const data = parseCalibrationSnapshot((event as MessageEvent).data);
-        if (
-          data.session_id !== id ||
-          !Number.isFinite(data.revision) ||
-          !data.calibration
-        )
-          throw Error("Invalid calibration update");
+    const unsubscribe = watchCalibration(
+      settings,
+      id,
+      (data) => {
         seenAt = Date.now();
         setSnapshot((previous) =>
           previous?.session_id === id && previous.revision > data.revision
@@ -83,7 +75,6 @@ export function useCalibration() {
             : data,
         );
         setError("");
-        if (!["running", "stopping"].includes(data.job_status)) stream.close();
         if (
           data.calibration.id &&
           !["collecting", "processing"].includes(data.calibration.status)
@@ -91,24 +82,18 @@ export function useCalibration() {
           setAttemptId((current) =>
             current === data.calibration.id ? null : current,
           );
-      } catch {
+      },
+      (message) => {
         clearLive();
-        setError(
-          "Invalid camera data received. Stop the camera and reconnect.",
-        );
-      }
-    });
-    stream.onerror = () => {
-      clearLive();
-      setError("Camera updates disconnected. Reconnecting…");
-    };
+        setError(message);
+      },
+    );
     const timer = window.setInterval(() => {
       if (Date.now() - seenAt > 3000) clearLive();
     }, 1000);
     return () => {
-      stream.close();
+      unsubscribe();
       window.clearInterval(timer);
-      controller.abort();
     };
   }, [id, active, settings]);
 
@@ -118,14 +103,9 @@ export function useCalibration() {
     setError("");
     setAttemptId(null);
     try {
-      const created = await api<Job>(settings, "/jobs/calibration", {
-        method: "POST",
-      });
+      const created = await startCalibration(settings);
       if (scope.current !== startingScope || !startingScope) {
-        void fetch(apiUrl(settings, `/jobs/${created.id}/stop`), {
-          method: "POST",
-          keepalive: true,
-        }).catch(() => {});
+        void stopJob(settings, created.id, true).catch(() => {});
         return;
       }
       owned.current = { settings, id: created.id };
@@ -155,11 +135,7 @@ export function useCalibration() {
     setPending(true);
     setError("");
     try {
-      const attempt = await api<{ id: string }>(
-        settings,
-        `/jobs/${id}/calibrate`,
-        { method: "POST" },
-      );
+      const attempt = await calibrateFloor(settings, id);
       setAttemptId(attempt.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

@@ -1062,6 +1062,101 @@ test("video and photo use identical camera framing and preserve view through fil
     fullPage: true,
   });
 });
+test("a late reference is added without replacing the newer selection", async ({
+  page,
+}) => {
+  await mockPDSE(page);
+  await page.goto("/keypoints-display");
+  await expect(page.getByRole("slider")).toBeVisible();
+  const gate = Promise.withResolvers<void>();
+  await page.route(
+    "**/resources/inspect?*",
+    async (route) => {
+      await gate.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const inspecting = page.waitForRequest("**/resources/inspect?*");
+  await page.getByText("Add JSON", { exact: true }).click();
+  await page.getByLabel("Backend file path").fill("/workspace/external.json");
+  await page.getByRole("button", { name: "Add reference" }).click();
+  await inspecting;
+  const chosen = page.getByRole("button", { name: /^02 project-keypoints/ });
+  await chosen.click();
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+  gate.resolve();
+  await expect(page.getByText("external.json", { exact: true })).toBeVisible();
+  await expect(page.getByText("Opening result…")).toHaveCount(0);
+  await expect(chosen).toHaveAttribute("aria-pressed", "true");
+});
+
+test("an invalid local import supersedes a pending file read and clears its loading state", async ({
+  page,
+}) => {
+  await mockPDSE(page);
+  await page.goto("/keypoints-display");
+  await expect(page.getByRole("slider")).toBeVisible();
+  const gate = Promise.withResolvers<void>();
+  await page.route(
+    "**/resources/file?*",
+    async (route) => {
+      await gate.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const reading = page.waitForRequest("**/resources/file?*");
+  await page.getByRole("button", { name: /^02 project-keypoints/ }).click();
+  const pending = await reading;
+  await expect(page.getByText("Opening result…")).toBeVisible();
+  await page.getByLabel("Open keypoint JSON files").setInputFiles({
+    name: "invalid.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{}"),
+  });
+  await expect(page.locator(".error-banner")).toContainText("invalid.json");
+  gate.resolve();
+  expect(await pending.response()).toBeNull();
+  await expect(page.getByText("Opening result…")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^01 reference.json/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a manual refresh supersedes a delayed job-event resource snapshot", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  await page.goto("/resources");
+  await expect(
+    page.getByRole("heading", { name: "reference.json" }),
+  ).toBeVisible();
+  const gate = Promise.withResolvers<void>();
+  const snapshot = {
+    directory: "/workspace/3D-PDSE/outputs",
+    items: [...state.items],
+  };
+  await page.route(
+    "**/api/v1/resources?*",
+    async (route) => {
+      await gate.promise;
+      await route.fulfill({ json: snapshot });
+    },
+    { times: 1 },
+  );
+  const pending = page.waitForRequest("**/api/v1/resources?*");
+  await pushJobEvent(page, "jobs-finished", 1);
+  const older = await pending;
+  state.items.push(resource("new", "just-uploaded.json"));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const added = page.getByRole("heading", { name: "just-uploaded.json" });
+  await expect(added).toBeVisible();
+  gate.resolve();
+  expect(await older.response()).toBeNull();
+  await expect(added).toBeVisible();
+});
+
 test("local imports and backend references select photo mode from JSON metadata", async ({
   page,
 }) => {
@@ -1401,6 +1496,42 @@ test("offline uses one file row, uploads complete photo folders and keeps both c
   await expect(page.getByLabel("Upload RGBD MKV")).not.toHaveAttribute(
     "webkitdirectory",
   );
+});
+
+test("a cancelled resource upload can be retried with the same file", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  await page.goto("/resources");
+  await expect(
+    page.getByRole("heading", { name: "reference.json" }),
+  ).toBeVisible();
+  const file = {
+    name: "retry.json",
+    mimeType: "application/json",
+    buffer: Buffer.from("{}"),
+  };
+  const input = page.getByLabel("Upload file");
+  const gate = Promise.withResolvers<void>();
+  await page.route(
+    "**/resources/upload?*",
+    async (route) => {
+      await gate.promise;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  const started = page.waitForRequest("**/resources/upload?*");
+  await input.setInputFiles(file);
+  await started;
+  await page.getByRole("button", { name: "Cancel upload" }).click();
+  const alert = page.getByRole("main").getByRole("alert");
+  await expect(alert).toContainText("Upload cancelled");
+  gate.resolve();
+  await input.setInputFiles(file);
+  await expect(page.getByRole("heading", { name: file.name })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(state.uploadCount).toBe(1);
 });
 
 test("photo resources expose Upload file and upload the selected folder as one resource", async ({

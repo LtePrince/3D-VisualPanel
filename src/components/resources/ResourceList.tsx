@@ -2,7 +2,7 @@
 import type { Resource } from "@/types/resources";
 import type { Settings } from "@/types/results";
 import { fileSize } from "@/lib/resources";
-import { apiUrl } from "@/lib/api/client";
+import { resourceFileUrl } from "@/lib/api/client";
 import { ResourceActions } from "./ResourceActions";
 
 type Props = {
@@ -61,7 +61,7 @@ export function ResourceList({
           <div className="resource-card-controls">
             <a
               className="button-link"
-              href={apiUrl(settings, "/resources/file", { path: item.path })}
+              href={resourceFileUrl(settings, item.path)}
             >
               Download
             </a>

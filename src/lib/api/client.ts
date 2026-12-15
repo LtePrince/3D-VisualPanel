@@ -2,8 +2,17 @@ import type { Job, Resource } from "@/types/resources";
 import type { Settings } from "@/types/results";
 import { photoFolderUpload } from "./photo-upload";
 import { masksFolderUpload } from "./masks-upload";
+
+const requestTimeout = () => AbortSignal.timeout(10_000);
+
+// Cancelling an old resource read must not disable the normal request timeout.
+function resourceRead(signal?: AbortSignal) {
+  const timeout = requestTimeout();
+  return { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
+}
+
 export function apiUrl(
-  settings: Settings,
+  settings: Pick<Settings, "resourceDir">,
   route: string,
   query: Record<string, string> = {},
 ) {
@@ -14,14 +23,14 @@ export function apiUrl(
   return `/api/v1${route}?${params}`;
 }
 export async function apiResponse(
-  settings: Settings,
+  settings: Pick<Settings, "resourceDir">,
   route: string,
   options: RequestInit = {},
   query: Record<string, string> = {},
 ): Promise<Response> {
   const res = await fetch(apiUrl(settings, route, query), {
     ...options,
-    signal: options.signal ?? AbortSignal.timeout(10000),
+    signal: options.signal ?? requestTimeout(),
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
@@ -54,7 +63,7 @@ export async function readKeypointSource(
   const response = await apiResponse(
     settings,
     "/resources/file",
-    { signal },
+    resourceRead(signal),
     { path, fingerprint: "sha256" },
   );
   // Only the explicit strong content digest identifies the bytes used for fitting.
@@ -62,16 +71,24 @@ export async function readKeypointSource(
   return { raw: await response.json(), sha256: tag?.[1].toLowerCase() ?? null };
 }
 export const listResources = (settings: Settings, signal?: AbortSignal) =>
-  api<{ directory: string; items: Resource[] }>(settings, "/resources", {
-    signal,
-  });
-export const inspectResource = (settings: Settings, path: string) =>
-  api<Resource>(settings, "/resources/inspect", {}, { path });
+  api<{ directory: string; items: Resource[] }>(
+    settings,
+    "/resources",
+    resourceRead(signal),
+  );
+export const inspectResource = (
+  settings: Settings,
+  path: string,
+  signal?: AbortSignal,
+) =>
+  api<Resource>(settings, "/resources/inspect", resourceRead(signal), { path });
+export const resourceFileUrl = (settings: Settings, path: string) =>
+  apiUrl(settings, "/resources/file", { path });
 export const readResource = (
   settings: Settings,
   path: string,
   signal?: AbortSignal,
-) => api<unknown>(settings, "/resources/file", { signal }, { path });
+) => api<unknown>(settings, "/resources/file", resourceRead(signal), { path });
 export const deleteResource = (settings: Settings, path: string) =>
   api(settings, "/resources/file", {
     method: "DELETE",
@@ -79,8 +96,8 @@ export const deleteResource = (settings: Settings, path: string) =>
   });
 export const listJobs = (settings: Settings, signal?: AbortSignal) =>
   api<Job[]>(settings, "/jobs", { signal });
-export const stopJob = (settings: Settings, id: string) =>
-  api<Job>(settings, `/jobs/${id}/stop`, { method: "POST" });
+export const stopJob = (settings: Settings, id: string, keepalive = false) =>
+  api<Job>(settings, `/jobs/${id}/stop`, { method: "POST", keepalive });
 export async function uploadSelection(
   settings: Settings,
   files: File[],

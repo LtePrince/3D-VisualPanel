@@ -3,12 +3,16 @@
 import { useEffect, useState } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
 import {
-  listAnalyses,
+  readLatestAnalysis,
   readAnalysisArtifact,
   startPhotoAnalysis,
 } from "@/lib/api/analysis";
 import { stopJob } from "@/lib/api/client";
-import type { AnalysisInputs, AnalysisManifest } from "@/types/analysis";
+import type {
+  AnalysisArtifacts,
+  AnalysisInputs,
+  AnalysisManifest,
+} from "@/types/analysis";
 import { jobActive, type Job } from "@/types/resources";
 
 export function usePhotoAnalysis(
@@ -35,15 +39,20 @@ export function usePhotoAnalysis(
   useEffect(() => {
     const controller = new AbortController();
     if (!source || !masks || !keypoints) return () => controller.abort();
-    void listAnalyses(settings, { source, masks, keypoints }, controller.signal)
+    void readLatestAnalysis(
+      settings,
+      { source, masks, keypoints },
+      controller.signal,
+    )
       .then((data) => {
         if (controller.signal.aborted) return;
-        setManifest(data.items[0] ?? null);
+        setManifest(data);
         setError("");
         setLoading(false);
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        setManifest(null);
         setError(cause instanceof Error ? cause.message : String(cause));
         setLoading(false);
       });
@@ -84,14 +93,17 @@ export function usePhotoAnalysis(
   };
 }
 
-export function useAnalysisArtifact<T>(path: string, artifact: string) {
+export function useAnalysisArtifact<K extends keyof AnalysisArtifacts>(
+  path: string,
+  artifact: K,
+) {
   const { settings } = useSettings();
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<AnalysisArtifacts[K] | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void readAnalysisArtifact<T>(settings, path, artifact, controller.signal)
+    void readAnalysisArtifact(settings, path, artifact, controller.signal)
       .then((result) => {
         if (!controller.signal.aborted) {
           setData(result);
@@ -99,8 +111,9 @@ export function useAnalysisArtifact<T>(path: string, artifact: string) {
         }
       })
       .catch((cause) => {
-        if (!controller.signal.aborted)
-          setError(cause instanceof Error ? cause.message : String(cause));
+        if (controller.signal.aborted) return;
+        setData(null);
+        setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => controller.abort();
   }, [settings, path, artifact, revision]);

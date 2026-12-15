@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useResources } from "@/hooks/useResources";
-import { uploadSelection } from "@/lib/api/client";
+import { useUpload } from "@/hooks/useUpload";
 import { UploadInput } from "./UploadInput";
 import { ResourceList } from "./ResourceList";
 import { PageHeading } from "@/components/layout/PageHeading";
@@ -11,10 +11,13 @@ export function ResourceManager() {
     [showHidden, setShowHidden] = useState(false),
     [kind, setKind] = useState<Resource["kind"]>("json"),
     [path, setPath] = useState(""),
-    [error, setError] = useState(""),
-    [progress, setProgress] = useState<number | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  useEffect(() => () => controller.current?.abort(), []);
+    [error, setError] = useState("");
+  const { upload, progress, cancel } = useUpload(
+    library,
+    kind,
+    setError,
+    (item) => setKind(item.kind),
+  );
   async function addReference(e: React.FormEvent) {
     e.preventDefault();
     try {
@@ -23,27 +26,6 @@ export function ResourceManager() {
       setError("");
     } catch (e) {
       setError(String(e));
-    }
-  }
-  async function addFile(files: File[]) {
-    if (!files.length) return;
-    controller.current = new AbortController();
-    setProgress(0);
-    setError("");
-    try {
-      const item = await uploadSelection(
-        library.settings,
-        files,
-        kind,
-        controller.current.signal,
-        setProgress,
-      );
-      setKind(item.kind);
-      await library.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setProgress(null);
     }
   }
   const items = (showHidden ? library.items : library.visible).filter(
@@ -105,15 +87,13 @@ export function ResourceManager() {
           <UploadInput
             kind={kind}
             disabled={progress !== null}
-            onSelect={(files) => void addFile(files)}
+            onSelect={upload}
           />
         </div>
         {progress !== null && (
           <div className="upload-status" role="status">
             Uploading: {progress}%{" "}
-            <button onClick={() => controller.current?.abort()}>
-              Cancel upload
-            </button>
+            <button onClick={cancel}>Cancel upload</button>
           </div>
         )}
         {

@@ -5,8 +5,9 @@ import Image from "next/image";
 import { PointCloudScene } from "@/components/calibration/PointCloudScene";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAnalysisArtifact } from "@/hooks/usePhotoAnalysis";
-import { apiUrl } from "@/lib/api/client";
-import type { CloudPreview, MaskPreview } from "@/types/analysis";
+import { analysisArtifactUrl } from "@/lib/api/analysis";
+import { photoPreviewUrl } from "@/lib/api/preview";
+import type { MaskPreview } from "@/types/analysis";
 import styles from "./analysis.module.css";
 
 function LoadState({ error, retry }: { error: string; retry: () => void }) {
@@ -27,7 +28,7 @@ function MaskCanvas({ data }: { data: MaskPreview }) {
   useEffect(() => {
     const context = canvas.current?.getContext("2d");
     if (!context) return;
-    const labels = atob(data.labels_base64);
+    const { labels } = data;
     const image = context.createImageData(data.width, data.height);
     for (let index = 0; index < labels.length; index++) {
       const label = labels.charCodeAt(index);
@@ -73,10 +74,7 @@ function PhotoRGB({ sourcePath }: { sourcePath: string }) {
           </div>
         ) : (
           <Image
-            src={apiUrl(settings, "/resources/photo/preview", {
-              path: sourcePath,
-              retry: String(attempt),
-            })}
+            src={photoPreviewUrl(settings, sourcePath, attempt)}
             alt="Original RGB photo"
             fill
             unoptimized
@@ -97,10 +95,7 @@ export function AnalysisMaskResult({
   path: string;
   sourcePath: string;
 }) {
-  const { data, error, retry } = useAnalysisArtifact<MaskPreview>(
-    path,
-    "mask-preview.json",
-  );
+  const { data, error, retry } = useAnalysisArtifact(path, "mask-preview.json");
   return data ? (
     <div>
       <div className={styles.previewPair}>
@@ -126,7 +121,7 @@ export function AnalysisMaskResult({
 
 export function AnalysisCloudResult({ path }: { path: string }) {
   const { settings } = useSettings();
-  const { data, error, retry } = useAnalysisArtifact<CloudPreview>(
+  const { data, error, retry } = useAnalysisArtifact(
     path,
     "cloud-preview.json",
   );
@@ -160,10 +155,7 @@ export function AnalysisCloudResult({ path }: { path: string }) {
         </label>
         <a
           className="text-link"
-          href={apiUrl(settings, "/analyses/file", {
-            path,
-            artifact: "cloud.json",
-          })}
+          href={analysisArtifactUrl(settings, path, "cloud.json")}
           download
         >
           Download full cloud JSON

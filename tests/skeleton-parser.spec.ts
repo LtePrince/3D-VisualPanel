@@ -9,6 +9,7 @@ import {
   matchesSkeletonRun,
   parseSkeletonFit,
   parseSkeletonRuns,
+  resolveRgbSource,
 } from "../src/lib/results/skeleton";
 import type { Resource } from "../src/types/resources";
 import type { Point3 } from "../src/types/results";
@@ -206,6 +207,41 @@ test("selection uses the original capture and explicit body, including ID zero",
       null,
     );
   }
+});
+
+test("RGB matches a real capture without requiring a body or fingerprint", () => {
+  const calibration = { id: "c".repeat(64) };
+  const raw = { ...recording, calibration };
+  const parsed = parseRecording(raw, source.name, source.id);
+  const media: Resource = {
+    ...source,
+    kind: "video",
+    name: "capture.mkv",
+    path: "/lib/capture.mkv",
+  };
+  const copies = [media, { ...media, path: "/backup/capture.mkv" }];
+  assert.deepEqual(resolveRgbSource([media], null, parsed, 0), {
+    path: media.path,
+    frame_id: 83,
+    timestamp_usec: 0,
+    camera_calibration_id: calibration.id,
+  });
+  assert.equal(resolveRgbSource(copies, null, parsed, 0), null);
+  const fit = manifest();
+  fit.input.source_file = media.path;
+  fit.input.camera_calibration_id = calibration.id;
+  assert.deepEqual(resolveRgbSource(copies, fit, parsed, 0), {
+    path: media.path,
+    frame_id: capture.frame_id,
+    timestamp_usec: capture.timestamp_usec,
+    camera_calibration_id: calibration.id,
+  });
+  const legacy = parseRecording(
+    { ...raw, frames: [{ ...raw.frames[0], frame_id: undefined }] },
+    source.name,
+    source.id,
+  );
+  assert.equal(resolveRgbSource([media], null, legacy, 0), null);
 });
 
 test("SKEL history requires complete, distinct runs and immutable source identity", () => {

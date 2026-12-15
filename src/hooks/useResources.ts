@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -54,50 +55,47 @@ export function useResources() {
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [directory, setDirectory] = useState("");
-  const refresh = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const data = await listResources(settings, signal);
-        const referenced = await Promise.allSettled(
-          local.references.map((path) => inspectResource(settings, path)),
-        );
-        if (signal?.aborted) return;
-        const combined = new Map(data.items.map((item) => [item.id, item]));
-        const failures: string[] = [];
-        referenced.forEach((result, i) => {
-          if (result.status === "fulfilled")
-            combined.set(result.value.id, { ...result.value, external: true });
-          else failures.push(local.references[i]);
-        });
-        setItems([...combined.values()]);
-        setDirectory(data.directory);
+  const request = useRef<AbortController | null>(null);
+  const refresh = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    try {
+      const data = await listResources(settings, signal);
+      const referenced = await Promise.allSettled(
+        local.references.map((path) => inspectResource(settings, path, signal)),
+      );
+      if (signal.aborted) return;
+      const combined = new Map(data.items.map((item) => [item.id, item]));
+      const failures: string[] = [];
+      referenced.forEach((result, i) => {
+        if (result.status === "fulfilled")
+          combined.set(result.value.id, { ...result.value, external: true });
+        else failures.push(local.references[i]);
+      });
+      setItems([...combined.values()]);
+      setDirectory(data.directory);
+      setError(
+        failures.length
+          ? `Unavailable references: ${failures.join(", ")}. Remove them in Resources.`
+          : "",
+      );
+    } catch (e) {
+      if (!signal.aborted) {
+        setItems([]);
         setError(
-          failures.length
-            ? `Unavailable references: ${failures.join(", ")}. Remove them in Resources.`
-            : "",
+          `PDSE resources unavailable: ${e instanceof Error ? e.message : String(e)}`,
         );
-      } catch (e) {
-        if (!signal?.aborted) {
-          setItems([]);
-          setError(
-            `PDSE resources unavailable: ${e instanceof Error ? e.message : String(e)}`,
-          );
-        }
-      } finally {
-        if (!signal?.aborted) setLoading(false);
       }
-    },
-    [settings, local.references],
-  );
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, [settings, local.references]);
   useEffect(() => {
     if (!ready) return;
-    let controller: AbortController | null = null;
     const unsubscribe = watchJobEvents(settings, {
-      sync: () => {
-        controller?.abort();
-        controller = new AbortController();
-        void refresh(controller.signal);
-      },
+      sync: refresh,
       error: () => {
         setError(
           "Live resource updates disconnected. Check PDSE; reconnecting…",
@@ -107,7 +105,7 @@ export function useResources() {
     });
     return () => {
       unsubscribe();
-      controller?.abort();
+      request.current?.abort();
     };
   }, [ready, refresh, settings]);
   function update(value: LocalLibrary) {

@@ -1,6 +1,6 @@
 "use client";
 import { useCalibration } from "@/hooks/useCalibration";
-import { apiUrl } from "@/lib/api/client";
+import { calibrationResultUrl } from "@/lib/api/jobs";
 import { jobActive } from "@/types/resources";
 import { PointCloudScene } from "./PointCloudScene";
 import { PageHeading } from "@/components/layout/PageHeading";
@@ -197,10 +197,7 @@ export function CalibrationPanel() {
               {result && camera.job && (
                 <a
                   className="text-link"
-                  href={apiUrl(
-                    camera.settings,
-                    `/jobs/${camera.job.id}/calibration/result`,
-                  )}
+                  href={calibrationResultUrl(camera.settings, camera.job.id)}
                   download
                 >
                   Download JSON ↓

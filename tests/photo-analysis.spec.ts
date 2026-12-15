@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { analysisParsers } from "../src/lib/results/analysis";
 import type {
   AnalysisManifest,
   AnalysisStageId,
@@ -197,6 +198,7 @@ async function setup(page: Page) {
     items: Resource[];
     rgbPaths: string[];
     rgbMissing: boolean;
+    cloud: unknown;
     reference: SpinalReference;
   } = {
     manifest: null,
@@ -207,6 +209,7 @@ async function setup(page: Page) {
     items: [photo, masks, keypoints],
     rgbPaths: [],
     rgbMissing: false,
+    cloud,
     reference: spinalReference,
   };
   function advance(
@@ -351,7 +354,7 @@ async function setup(page: Page) {
                 ? sections
                 : artifact === "reference-line.json"
                   ? state.reference
-                  : cloud,
+                  : state.cloud,
       });
     }
     return route.fulfill({
@@ -371,6 +374,72 @@ async function setup(page: Page) {
     );
   return { state, advance, push };
 }
+
+test("analysis previews reject invalid nested render data", () => {
+  expect(() =>
+    analysisParsers["mask-preview.json"]({
+      width: 2,
+      height: 2,
+      frame_id: 90,
+      body_id: 7,
+      selected_label: 0,
+      target_pixels: 2,
+      labels_base64: "AAA=",
+    }),
+  ).toThrow("mask-preview.json");
+  expect(() =>
+    analysisParsers["cloud-preview.json"]({ ...cloud, back: [] }),
+  ).toThrow("cloud-preview.json");
+  expect(() =>
+    analysisParsers["contours-preview.json"]({
+      ...contours,
+      depth_lines: [null],
+    }),
+  ).toThrow("contours-preview.json");
+  expect(() =>
+    analysisParsers["height-contours.json"]({
+      profiles: [{ height_mm: 100, segments: [{ samples_sd_mm: [[1]] }] }],
+    }),
+  ).toThrow("height-contours.json");
+  expect(() =>
+    analysisParsers["reference-line.json"]({
+      ...spinalReference,
+      segments: [[{}]],
+    }),
+  ).toThrow("reference-line.json");
+});
+
+test("malformed cloud data stays in its stage and can be retried", async ({
+  page,
+}) => {
+  const { advance, state } = await setup(page);
+  advance("completed", "reference");
+  state.cloud = {};
+  await page.goto("/analysis");
+  await expect(page.getByText(/Photo analysis complete/)).toBeVisible();
+  await page
+    .getByRole("button", { name: /Calibrated back point cloud/ })
+    .click();
+  const error = page
+    .getByRole("alert")
+    .filter({ hasText: "cloud-preview.json" });
+  await expect(error).toBeVisible();
+  state.cloud = cloud;
+  await page.getByRole("button", { name: "Retry loading" }).click();
+  await expect(page.getByText("60 / 100", { exact: true })).toBeVisible();
+  await expect(error).toHaveCount(0);
+});
+
+test("an incomplete saved manifest can be reloaded", async ({ page }) => {
+  const { advance, state } = await setup(page);
+  advance("completed", "reference");
+  Reflect.deleteProperty(state.manifest!, "warnings");
+  await page.goto("/analysis");
+  await expect(page.getByText("Invalid analysis manifest.")).toBeVisible();
+  state.manifest!.warnings = [];
+  await page.getByRole("button", { name: "Reload saved workflow" }).click();
+  await expect(page.getByText(/Photo analysis complete/)).toBeVisible();
+});
 
 test("photo workflow shows staged results, keeps manual folds, and restores saved data without polling", async ({
   page,

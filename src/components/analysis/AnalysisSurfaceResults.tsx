@@ -7,12 +7,7 @@ import {
 } from "@/components/calibration/PointCloudScene";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAnalysisArtifact } from "@/hooks/usePhotoAnalysis";
-import { apiUrl } from "@/lib/api/client";
-import type {
-  ContoursPreview,
-  HeightContours,
-  SpinalReference,
-} from "@/types/analysis";
+import { analysisArtifactUrl } from "@/lib/api/analysis";
 import styles from "./analysis.module.css";
 
 type PlotLine = { points: [number, number][]; color: string };
@@ -32,7 +27,7 @@ function ArtifactLink({
   return (
     <a
       className="text-link"
-      href={apiUrl(settings, "/analyses/file", { path, artifact })}
+      href={analysisArtifactUrl(settings, path, artifact)}
       download
     >
       {children}
@@ -151,14 +146,8 @@ function SurfacePlot({
 }
 
 export function AnalysisContoursResult({ path }: { path: string }) {
-  const preview = useAnalysisArtifact<ContoursPreview>(
-    path,
-    "contours-preview.json",
-  );
-  const sections = useAnalysisArtifact<HeightContours>(
-    path,
-    "height-contours.json",
-  );
+  const preview = useAnalysisArtifact(path, "contours-preview.json");
+  const sections = useAnalysisArtifact(path, "height-contours.json");
   const [showHeight, setShowHeight] = useState(true);
   const [showDepth, setShowDepth] = useState(true);
   const [showFloor, setShowFloor] = useState(true);
@@ -294,14 +283,8 @@ export function AnalysisContoursResult({ path }: { path: string }) {
 }
 
 export function AnalysisReferenceResult({ path }: { path: string }) {
-  const reference = useAnalysisArtifact<SpinalReference>(
-    path,
-    "reference-line.json",
-  );
-  const preview = useAnalysisArtifact<ContoursPreview>(
-    path,
-    "contours-preview.json",
-  );
+  const reference = useAnalysisArtifact(path, "reference-line.json");
+  const preview = useAnalysisArtifact(path, "contours-preview.json");
   const [showCandidates, setShowCandidates] = useState(false);
   const [showFloor, setShowFloor] = useState(true);
   if (!reference.data || !preview.data)

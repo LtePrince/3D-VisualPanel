@@ -2,6 +2,7 @@ import type { Resource } from "@/types/resources";
 import type { Recording } from "@/types/results";
 import type {
   JointResidual,
+  RgbSource,
   SkeletonFit,
   SkeletonMetrics,
   SkeletonRun,
@@ -44,39 +45,90 @@ export function isSkeletonTemplate(value: unknown): value is SkeletonTemplate {
   );
 }
 
-// Playback accepts legacy files and may synthesize a frame index for display.
-// Only an original PDSE capture with its own ID and quality fields can be fitted.
+// Playback may synthesize a frame index. Both preview and fitting need a true capture ID.
+function recordingCapture(recording: Recording, frameIndex: number) {
+  const raw = recording.raw as {
+    schema_version?: string;
+    skeleton_definition?: string;
+    source_file?: string;
+    input_type?: string;
+    calibration?: { id?: string };
+    coordinates: SkeletonFit["observation"]["coordinates"];
+    frames?: { frame_id?: number; status?: string }[];
+  };
+  const frame = recording.frames[frameIndex];
+  const capture = raw?.frames?.[frameIndex];
+  if (!frame || capture?.frame_id !== frame.id) return null;
+  return {
+    raw,
+    frame,
+    status: capture.status,
+    source_file: raw.source_file,
+    input_type: raw.input_type,
+    frame_id: frame.id,
+    timestamp_usec: frame.timestampUs,
+    camera_calibration_id: raw.calibration?.id,
+  };
+}
+
+export function resolveRgbSource(
+  media: Resource[],
+  fit: SkeletonFit | null,
+  recording: Recording | null,
+  frameIndex: number,
+): RgbSource | null {
+  const input = fit
+    ? fit.input
+    : recording && recordingCapture(recording, frameIndex);
+  if (!input) return null;
+  const {
+    source_file,
+    input_type,
+    frame_id,
+    timestamp_usec,
+    camera_calibration_id,
+  } = input;
+  if (
+    !text(source_file) ||
+    (input_type !== "rgbd_photo" && input_type !== "rgbd_recording") ||
+    !digest(camera_calibration_id)
+  )
+    return null;
+
+  // A host and a container can mount the same media at different paths.
+  const kind = input_type === "rgbd_photo" ? "photo" : "video";
+  let item = media.find((r) => r.kind === kind && r.path === source_file);
+  if (!item) {
+    const name = source_file.split(/[\\/]/).pop();
+    const matches = media.filter((r) => r.kind === kind && r.name === name);
+    if (matches.length !== 1) return null;
+    item = matches[0];
+  }
+  return { path: item.path, frame_id, timestamp_usec, camera_calibration_id };
+}
+
 export function getSkeletonSelection(
   recording: Recording,
   frameIndex: number,
   resource: Resource,
   chosenBodyId: number | null,
 ): SkeletonSelection | null {
+  const capture = recordingCapture(recording, frameIndex);
+  if (!capture) return null;
+  const { raw, frame } = capture;
   const { sha256 } = recording;
-  const raw = recording.raw as {
-    schema_version?: string;
-    skeleton_definition?: string;
-    source_file?: string;
-    input_type?: string;
-    coordinates: SkeletonFit["observation"]["coordinates"];
-    frames?: { frame_id?: number; status?: string }[];
-  };
-  const frame = recording.frames[frameIndex];
-  const capture = raw?.frames?.[frameIndex];
   if (
     !resource.valid ||
     resource.kind !== "json" ||
     resource.id !== recording.id ||
     !text(resource.path) ||
     !digest(sha256) ||
-    raw?.schema_version !== "pdse.keypoints.v1" ||
+    raw.schema_version !== "pdse.keypoints.v1" ||
     raw.skeleton_definition !== "k4abt-32-v1.1" ||
     !text(raw.source_file) ||
     !["rgbd_recording", "rgbd_photo"].includes(raw.input_type ?? "") ||
     !camera(raw.coordinates) ||
     recording.jointNames.length !== 32 ||
-    !frame ||
-    capture?.frame_id !== frame.id ||
     (capture.status !== "detected" && capture.status !== "partial")
   )
     return null;

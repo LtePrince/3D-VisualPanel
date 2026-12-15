@@ -1,13 +1,14 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useResources } from "@/hooks/useResources";
 import { useJobs } from "@/hooks/useJobs";
-import { api, uploadSelection } from "@/lib/api/client";
+import { useUpload } from "@/hooks/useUpload";
+import { startInference } from "@/lib/api/jobs";
 import { UploadInput } from "@/components/resources/UploadInput";
 import { JobList } from "@/components/resources/JobList";
 import { PageHeading } from "@/components/layout/PageHeading";
-import { jobActive, type Job } from "@/types/resources";
+import { jobActive } from "@/types/resources";
 import type { Settings } from "@/types/results";
 export function OfflinePanel() {
   const { settings, ready } = useSettings();
@@ -35,51 +36,35 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
     [gpu, setGpu] = useState(defaults.gpuIndex),
     [limit, setLimit] = useState(defaults.maxFrames),
     [timeout, setTimeout] = useState(defaults.timeoutMs),
-    [progress, setProgress] = useState<number | null>(null),
     [submitting, setSubmitting] = useState(false),
     [error, setError] = useState("");
-  const uploadController = useRef<AbortController | null>(null);
-  useEffect(() => () => uploadController.current?.abort(), []);
+  const { upload, progress, cancel } = useUpload(
+    library,
+    inputKind,
+    setError,
+    (item) => {
+      if (item.kind === "photo" || item.kind === "video") {
+        setInputKind(item.kind);
+        setSelected(item.path);
+      }
+    },
+  );
   const files = library.visible.filter((r) => r.kind === inputKind && r.valid),
     path = files.some((file) => file.path === selected)
       ? selected
       : files[0]?.path || "";
-  async function add(files: File[]) {
-    if (!files.length) return;
-    uploadController.current = new AbortController();
-    setProgress(0);
-    setError("");
-    try {
-      const item = await uploadSelection(
-        defaults,
-        files,
-        inputKind,
-        uploadController.current.signal,
-        setProgress,
-      );
-      await library.refresh();
-      setInputKind(item.kind as "video" | "photo");
-      setSelected(item.path);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setProgress(null);
-    }
-  }
   async function analyze(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     setError("");
     try {
-      const job = await api<Job>(defaults, "/jobs/inference", {
-        method: "POST",
-        body: JSON.stringify({
-          path,
-          device,
-          gpu_index: gpu,
-          max_frames: inputKind === "photo" ? 1 : limit,
-          timeout_ms: timeout,
-        }),
+      const job = await startInference(defaults, {
+        path,
+        inputKind,
+        device,
+        gpu,
+        limit,
+        timeout,
       });
       tasks.update(job);
     } catch (e) {
@@ -111,14 +96,12 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
               ? "Upload RGBD photo folder"
               : "Upload RGBD MKV"
           }
-          onSelect={(files) => void add(files)}
+          onSelect={upload}
         />
         {progress !== null && (
           <div className="upload-status" role="status">
             Uploading: {progress}%{" "}
-            <button onClick={() => uploadController.current?.abort()}>
-              Cancel upload
-            </button>
+            <button onClick={cancel}>Cancel upload</button>
           </div>
         )}
         <p className="hint section-note">

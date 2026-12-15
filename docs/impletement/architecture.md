@@ -8,7 +8,7 @@ The blog is a reference for code organization and server-side API forwarding. It
 
 The frontend now implements settings, backend resource enumeration, browser-local hiding/references, JSON playback, single-frame SKEL fitting and comparison, file management/deletion, camera calibration, RGBD recording controls, offline photo and MKV upload/inference controls, and a four-stage single-photo surface Analysis workflow with masks, a calibrated back cloud, contours, and an estimated spinal surface line. The PDSE FastAPI boundary implements the corresponding resource and serialized job operations. `/` redirects to `/keypoints-display`. Other routes are `/calibration`, `/recording`, `/offline`, `/skeleton-display`, `/analysis`, `/resources`, and `/settings`.
 
-`KeypointWorkbench` uses `KeypointSources` for JSON import, references and the input list. It owns the raw joint inspector. `SkeletonWorkbench` offers a dropdown of visible backend results and requests fingerprints, original RGB captures, saved fits and meshes. Both pages use `hooks/useKeypointSources` for file selection and playback. Each owns its selection and camera state.
+`KeypointWorkbench` and `SkeletonWorkbench` share file selection and playback through `hooks/useKeypointSources`. Each workbench keeps its own selection and camera. `KeypointSources` handles JSON imports and references for the raw joint inspector. `SkeletonWorkbench` combines the selected capture, RGB preview and saved fits.
 
 `components/resources` handles resource actions and job status, while `components/recording` and `components/offline` contain their respective forms. `lib/api/client` defines same-origin HTTP operations. `hooks/useResources` combines backend enumeration with browser-local references/hiding, and `hooks/useJobs` maintains service-session jobs from entry/completion snapshots and pushed progress. `lib/api/job-events` shares one SSE connection between these hooks. `SettingsContext` persists the resource directory and inference/display defaults. The root server layout supplies the deployment-owned backend identity, overriding old browser connection preferences while retaining service/directory storage scoping.
 
@@ -16,7 +16,9 @@ Browser requests follow browser → Next.js `/api/v1/*` → PDSE. `app/api/v1/[.
 
 `components/analysis/AnalysisPanel` owns the selected video/photo kind and separate source paths for each kind, initially Photo. `AnalysisSourceSelector` presents valid, visible sources and disabled masks/keypoint name selectors from the existing `useResources` hook. `lib/analysis/resources.ts` matches filename prefixes, selects the newest masks group, and prefers its paired keypoint reference; hidden, invalid or missing resources are excluded. JSON source metadata supports legacy result names. Selection is scoped to the current service/directory and uses the first available source when a selection disappears. The server route remains composition only.
 
-`AnalysisWorkflow` submits single-photo back-cloud jobs through `lib/api/analysis.ts` and the shared `useJobs` lifecycle. `usePhotoAnalysis` reloads persisted manifests on selection, explicit reload, and stage/status revision changes; it does not poll. Artifact requests occur only for expanded, completed stages and abort on unmount/source changes. Stage entry resets panel expansion; manual folding persists within a stage. Saved runs restore collapsed. `AnalysisResults` displays backend mask labels and point selection. `AnalysisSurfaceResults` displays gravity/depth contours, horizontal profiles, spinal-surface paths and evidence diagnostics. Both reuse `PointCloudScene` with optional camera-coordinate polylines and a saved floor visible by default; the scene rotates all layers once using the same floor frame. Projection is presentation only; cropping, validation, quality, floor selection and transformed full points belong to PDSE. All four photo stages are implemented under manifest v2; old two-stage records are unsupported. Asymmetry analysis remains planned. Video frame selection/fusion are outside this implementation.
+`usePhotoAnalysis` submits single-photo analysis jobs and reloads the latest manifest when the selection, stage or status changes, or on explicit reload. `lib/api/analysis.ts` reads each artifact through its parser in `lib/results/analysis.ts`. The parser validates the fields used for display, including mask dimensions, floor geometry, point arrays, contour profiles and spinal-line diagnostics. An invalid manifest shows a reload action. An invalid artifact shows a retry action inside its stage. Neither failure replaces the page.
+
+`AnalysisWorkflow` expands the current stage as a job advances and restores saved runs collapsed. Expanded stages load their available artifacts on demand, including diagnostics for a rejected spinal surface line. Closing a stage cancels its pending reads. `AnalysisResults` and `AnalysisSurfaceResults` reuse `PointCloudScene` to display backend results in the same floor frame. PDSE owns cropping, quality assessment, floor selection and the full transformed point set.
 
 The source tree below describes current modules; planned extensions are listed separately and do not require placeholder implementations. Large results remain in workbench memory. Hidden IDs and referenced paths are stored only in browser local storage, keyed by service URL and resource directory. The backend stores files and diagnostic job logs, but no hidden/reference metadata.
 
@@ -52,8 +54,11 @@ src/
 ├── hooks/
 │   ├── useKeypointSources.ts       # File selection and loading for both viewers
 │   ├── useSkeletonFit.ts           # Fit selection, tasks and saved results
+│   ├── useMeshLayer.ts             # Mesh transfer, decoding worker and layer cleanup
+│   ├── useRgbPreview.ts            # Saved-frame and camera preview lifecycles
 │   ├── usePlayback.ts              # Timestamp-based keypoint playback
 │   ├── useResources.ts             # Backend resources and browser-local list state
+│   ├── useUpload.ts                # Shared upload progress, cancellation and refresh
 │   ├── useJobs.ts                  # Task snapshots and shared SSE
 │   ├── useCalibration.ts           # Camera ownership and live calibration SSE
 │   ├── useFloorReferences.ts       # Accepted reference discovery
@@ -68,18 +73,21 @@ src/
 └── lib/
     ├── config.ts                   # Defaults and settings validation
     ├── server/pdse.ts              # Server-owned upstream and streaming proxy
-    ├── resources.ts                # Browser-local hiding/reference persistence
+    ├── resources.ts                # Resource size formatting
     ├── api/
     │   ├── skeleton.ts             # Template discovery, submission and artifacts
     │   ├── client.ts               # Resource/task requests and transfers
+    │   ├── jobs.ts                 # Capture, inference and calibration operations
+    │   ├── preview.ts              # Preview URLs and JPEG requests
     │   ├── job-events.ts           # Shared general job EventSource
     │   ├── calibration.ts          # Calibration parsing
-    │   ├── analysis.ts             # Analysis requests and parsing
+    │   ├── analysis.ts             # Analysis jobs, manifests and artifacts
     │   ├── folder-upload.ts        # Stored ZIP packing
     │   ├── photo-upload.ts         # Complete photo-folder transfer
     │   └── masks-upload.ts         # Indexed masks-folder transfer
     ├── analysis/resources.ts       # Source/masks/keypoints matching
-    ├── results/skeleton.ts         # Source eligibility and manifest validation
+    ├── results/analysis.ts         # v2 manifest and preview validation
+    ├── results/skeleton.ts         # Capture identity, RGB matching and fit validation
     ├── results/skel-obj.ts         # Indexed PDSE triangles
     ├── results/skel-obj.worker.ts  # Transferable mesh arrays
     ├── results/parse.ts            # PDSE/reference JSON validation
@@ -119,7 +127,7 @@ The selected capture drives each viewer's scene and timeline. Keypoints display 
 
 ## Single-frame SKEL fitting
 
-**Input and refresh.** Both viewers use `useKeypointSources`. **Refresh** reloads the resource list, floor references and active backend JSON. Local imports stay in memory. On **Skeleton display**, `readKeypointSource` requests `GET /api/v1/resources/file?path=…&fingerprint=sha256` and stores the strong SHA-256 ETag on `Recording`. A resource ID identifies a path. Only a matching digest at that path preserves the current person and fit on refresh. A changed file resets the selection and a failed read removes the stale recording.
+**Input and refresh.** `useKeypointSources` tracks the latest selection from the moment the user adds a reference, opens a file or switches source. A late reference can still join the library without switching the view. Superseded file reads are cancelled and local imports ignore stale results. **Refresh** reloads resources, floor references and the active backend JSON. Local imports stay in memory. The skeleton viewer requests a SHA-256 fingerprint with the file. Only a matching digest preserves the current person and fit across a refresh. A failed read removes the stale recording.
 
 **Submission.** `getSkeletonSelection` in `lib/results/skeleton.ts` requires the original capture ID, a supported PDSE source, the digest and a body with confidence and validity data. Previewing the first person in a multi-person frame leaves the body selector empty. `SkeletonFitPanel` uses the templates returned by `GET /api/v1/capabilities`. An empty list and a request failure have separate messages. **Refresh** retries discovery and reloads the saved fits.
 
@@ -129,9 +137,9 @@ The selected capture drives each viewer's scene and timeline. Keypoints display 
 
 A manually selected result shares the timeline only when the digest, capture ID, timestamp and body ID all match. Otherwise **Saved snapshot** uses its own observation and hides the current timeline. While this snapshot loads or if it fails, the current person’s joints and RGB stay hidden. `SkeletonFitInspector` shows aggregate errors in millimeters, the constraint count, optional pelvis diagnostic, termination reason and warnings. Selecting a mapped joint highlights the pair and its final error in the scene. Export downloads the saved manifest.
 
-**RGB comparison.** `SkeletonRgbPreview` resolves the original photo or MKV by an exact library path or a unique filename of the same kind. For a saved fit it reads the capture identity from the fit. PDSE checks the frame ID, capture timestamp and camera calibration ID before returning a JPEG from `GET /api/v1/resources/rgb/preview`. Missing or ambiguous media leave RGB unavailable. Failed requests can be retried. Playback, collapse or a change of capture cancels pending reads and releases the image URL.
+**RGB comparison.** `lib/results/skeleton.ts` checks the original capture ID for both fitting and preview. A frame without a detected body can still have an RGB image. `resolveRgbSource` uses the saved fit or current recording to find an exact path or a unique filename of the same kind. PDSE checks the frame ID, timestamp and calibration ID. `lib/api/preview.ts` builds image URLs and checks JPEG responses. `useRgbPreview` delays reads while scrubbing and releases the image when the capture changes, playback starts or the panel closes. `useRecordingPreview` manages live camera refresh and photo expiry. The components handle display, resizing and retry controls.
 
-**Rendering.** `SkeletonFitScene` loads on demand. The manifest and enabled meshes come from `GET /api/v1/skeletons/file` using the directory `id` and an `artifact` of `result.json`, `skeleton.obj` or `skin.obj`. A worker converts PDSE OBJ coordinates to Float32 positions and one-based triangles to zero-based Uint32 indices. WebGL2 first writes depth with color writes disabled and then draws gray edges. Clearing depth between skin and skeleton preserves both wireframes. Canvas2D handles joint markers, links, residuals and picking. Both canvases use the same floor transform, projection height and camera. PNG export redraws and composites both surfaces. Switching results aborts pending transfers, terminates workers and releases GPU buffers.
+**Rendering.** `SkeletonFitScene` loads on demand and owns the WebGL renderer. `useMeshLayer` fetches each enabled mesh via `lib/api/skeleton.ts` and sends it to an OBJ worker for decoding. A change of fit, directory, renderer or layer visibility cancels the previous transfer, terminates the worker and removes the old mesh. WebGL2 draws depth-tested wireframes, clearing depth between layers. Canvas2D handles joint markers, links, residuals and picking. Both canvases use the same floor transform, projection height and camera. PNG export redraws and composites both surfaces.
 
 ## Rendering and state
 
@@ -157,11 +165,13 @@ Validation uses TypeScript, ESLint, parser tests, and Playwright coverage for re
 
 ## Implemented resource/job paths
 
-`types/resources.ts` defines resource and job responses. `lib/api/client.ts` centralizes directory-aware HTTP calls and streaming upload progress. `lib/api/job-events.ts` shares one EventSource per service among resource/job subscribers. Connection open/reconnect and task completion trigger one fresh query per subscriber; pushed progress updates job state without HTTP queries. The last subscriber closes the stream on unmount. Hooks abort superseded snapshot requests, and newer job events/POST responses survive older in-flight snapshots. `hooks/useResources.ts` has no backend mutation for hiding or referencing; a reference is an inspected path recorded in local storage. `ResourceActions` sends deletion only after confirmation. Uploads can be cancelled.
+`lib/api/client.ts` handles resource requests, downloads and upload progress. `lib/api/jobs.ts` defines capture, inference and calibration requests. `lib/api/job-events.ts` shares one EventSource per service. Opening or reconnecting the stream and finishing a job trigger a fresh snapshot per subscriber. Progress events update jobs directly. `useJobs` preserves newer events and POST responses when an older snapshot arrives.
+
+`useResources` owns one refresh at a time across job events, manual reloads and uploads. Starting a refresh cancels the previous resource list and its reference checks. Hidden items and inspected paths stay in browser storage. `ResourceActions` requests deletion only after confirmation. `ResourceManager` and `OfflinePanel` share `useUpload` for progress, cancellation and list refresh. Each page decides which resource to select after upload.
 
 Recording and inference do not run in Next.js. PDSE owns USB, filesystem permissions and SDK processes. Its `outputs/json`, `outputs/videos`, `outputs/photos` and `outputs/masks` directories contain the actual resources. Resource-directory paths are interpreted in the backend/container filesystem. Saved fits under `skeletons/` use dedicated endpoints and stay outside the generic resource list. Masks are complete indexed groups managed through the same resource API. `lib/api/masks-upload.ts` validates the selected folder layout, then shares the stored-ZIP packer in `lib/api/folder-upload.ts` with photo uploads. The backend verifies decoded mask content before publication. Downloads and confirmed deletion operate on one whole group; the frontend stores only hidden IDs and external references.
 
-`components/calibration/CalibrationPanel` uses `hooks/useCalibration` for session start/stop, calibration requests and an active-session EventSource. `lib/api/calibration` validates incoming IMU vectors, bounded point arrays and plane units. Page cleanup requests a camera stop, including a late start response after navigation. Stale/disconnected updates clear live values; saved accepted results remain distinct. General job progress retains the existing shared stream. The camera stream has no idle polling loop.
+`CalibrationPanel` uses `useCalibration` to manage camera ownership and session state. `lib/api/jobs.ts` opens the calibration event stream and checks the session ID. `lib/api/calibration.ts` validates IMU vectors, bounded point arrays and plane units. Page cleanup requests a camera stop, including a late start response after navigation. Disconnected or stale updates clear live values. Saved calibration results remain available separately.
 
 `PointCloudScene` reuses the camera-coordinate projection and canvas interaction conventions. It draws backend XYZ points, gravity, and an accepted plane grid with orbit/pan/zoom. `lib/visualization/point-cloud` constructs a right-handed display basis with +Y opposite the accepted up normal n, +Z along the projected camera forward direction, and the origin at the camera. It rotates points, grid and axes consistently, uses the camera X axis when looking vertically, and uses the shared Y-down/Z-forward projection directly. Camera coordinates remain the fallback before acceptance or after a pose mismatch. Reset/presets and fit bounds use the same basis; live updates do not rebuild the viewing pose for an unchanged calibration. The frontend does not estimate gravity or fit the floor; PDSE supplies tilt and n/p/d. `types/calibration` preserves depth-camera coordinates, mm plane units, attempt states and quality fields. Accepted files live in PDSE's separate `calibrations` directory. Saved values and downloads retain their source coordinates.
 
@@ -169,6 +179,6 @@ Recording and inference do not run in Next.js. PDSE owns USB, filesystem permiss
 
 ## Automated checks
 
-Frontend lint/type checks and parser/geometry tests validate source contracts; mocked browser/API tests validate UI interactions. The masks transfer test also invokes `python3` with the sibling `../3D-PDSE/src` on `PYTHONPATH`, so the full test suite requires both repositories in that layout. Set `PDSE_TEST_URL` to reuse a running local server outside CI. The SKEL tests cover replacement at the same path, failed snapshot loads, model discovery retries, job cancellation, mesh decoding and display geometry.
+Type checks, lint, parser tests and Playwright cover the frontend contracts. Browser tests use mocked PDSE responses to exercise out-of-order file selection and refresh, malformed analysis data and retry, RGB recovery, mesh decoding, and upload cancellation and retry. The mask transfer test invokes `python3` with the sibling `../3D-PDSE/src` on `PYTHONPATH`. Set `PDSE_TEST_URL` to reuse a running local server outside CI.
 
 Proxy tests invoke the real API handlers with mocked upstream fetch and Web Streams, covering binary integrity, incremental SSE, cancellation, HTTP errors, metadata, redirects, same-origin client URLs and Origin validation. They require neither a running service nor SDK/hardware access.

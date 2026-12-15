@@ -1,7 +1,8 @@
-import type { AnalysisManifest, AnalysisInputs } from "@/types/analysis";
+import type { AnalysisArtifacts, AnalysisInputs } from "@/types/analysis";
 import type { Job } from "@/types/resources";
 import type { Settings } from "@/types/results";
-import { api } from "./client";
+import { analysisParsers, parseLatestAnalysis } from "../results/analysis";
+import { api, apiUrl } from "./client";
 
 export const startPhotoAnalysis = (
   settings: Settings,
@@ -16,12 +17,12 @@ export const startPhotoAnalysis = (
     }),
   });
 
-export const listAnalyses = (
+export const readLatestAnalysis = (
   settings: Settings,
   inputs: AnalysisInputs,
   signal: AbortSignal,
 ) =>
-  api<{ items: AnalysisManifest[] }>(
+  api<unknown>(
     settings,
     "/analyses",
     { signal },
@@ -30,11 +31,26 @@ export const listAnalyses = (
       masks_path: inputs.masks,
       keypoints_path: inputs.keypoints,
     },
-  );
+  ).then(parseLatestAnalysis);
 
-export const readAnalysisArtifact = <T>(
+const artifactRoute = "/analyses/file";
+export const analysisArtifactUrl = (
   settings: Settings,
   path: string,
   artifact: string,
+) => apiUrl(settings, artifactRoute, { path, artifact });
+
+export async function readAnalysisArtifact<K extends keyof AnalysisArtifacts>(
+  settings: Settings,
+  path: string,
+  artifact: K,
   signal?: AbortSignal,
-) => api<T>(settings, "/analyses/file", { signal }, { path, artifact });
+): Promise<AnalysisArtifacts[K]> {
+  const raw = await api<unknown>(
+    settings,
+    artifactRoute,
+    { signal },
+    { path, artifact },
+  );
+  return analysisParsers[artifact](raw);
+}

@@ -227,6 +227,7 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
     runs: [photoRun, run],
     previews: [] as Record<string, string>[],
     previewStatus: 200,
+    previewType: "image/jpeg",
     previewGate: null as Promise<void> | null,
   };
   const job = {
@@ -336,7 +337,7 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
             json: { detail: "Capture identity mismatch" },
           });
         return route.fulfill({
-          contentType: "image/jpeg",
+          contentType: state.previewType,
           body: Buffer.from(jpeg, "base64"),
         });
       case "/jobs":
@@ -663,6 +664,12 @@ test("RGB controls leave the scene in place and a rejected photo can be retried"
     });
   await expect(page.getByText("RGB unavailable")).toBeVisible();
   state.previewStatus = 200;
+  state.previewType = "application/octet-stream";
+  const attempts = state.previews.length;
+  await control("Retry").click();
+  await expect.poll(() => state.previews.length).toBe(attempts + 1);
+  await expect(page.getByText("RGB unavailable")).toBeVisible();
+  state.previewType = "image/jpeg";
   await control("Retry").click();
   await loadedRgb(page, 59);
   await expect(page.getByText("RGB unavailable")).toBeHidden();

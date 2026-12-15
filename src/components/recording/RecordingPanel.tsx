@@ -2,11 +2,11 @@
 import { useState } from "react";
 import { useResources } from "@/hooks/useResources";
 import { useJobs } from "@/hooks/useJobs";
-import { api } from "@/lib/api/client";
+import { startCapture } from "@/lib/api/jobs";
 import { JobList } from "@/components/resources/JobList";
 import { RecordingPreview } from "@/components/recording/RecordingPreview";
 import { PageHeading } from "@/components/layout/PageHeading";
-import { jobActive, type Job } from "@/types/resources";
+import { jobActive } from "@/types/resources";
 export function RecordingPanel() {
   const library = useResources(),
     tasks = useJobs();
@@ -34,17 +34,11 @@ export function RecordingPanel() {
     setSubmitting(true);
     setError("");
     try {
-      const job = await api<Job>(
+      const job = await startCapture(
         library.settings,
-        photo ? "/jobs/photo" : "/jobs/recording",
-        {
-          method: "POST",
-          body: JSON.stringify(
-            photo
-              ? { name, delay, count, color, depth }
-              : { name, duration, color, depth, fps },
-          ),
-        },
+        photo
+          ? { kind: "photo", name, delay, count, color, depth }
+          : { kind: "recording", name, duration, color, depth, fps },
       );
       tasks.update(job);
     } catch (e) {
