@@ -11,9 +11,12 @@ import type {
 } from "@/types/skeleton";
 import { parseFloorReference } from "../api/calibration";
 
+const HEAD_MAPPING = "k4abt32-skel24.v3";
+
 const text = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const digest = (v: unknown): v is string => text(v) && /^[0-9a-f]{64}$/.test(v);
 const nonnegative = (v: number) => Number.isFinite(v) && v >= 0;
+const positive = (v: number) => Number.isFinite(v) && v > 0;
 const integer = (v: number) => Number.isSafeInteger(v) && v >= 0;
 const fixed = <T>(
   values: T[],
@@ -200,6 +203,8 @@ function validateObservation(o: SkeletonFit["observation"]) {
     !camera(o?.coordinates) ||
     !names(o.joint_names, 32) ||
     !fixed(o.joint_positions, 32, point) ||
+    (o.joint_orientations !== undefined &&
+      !fixed(o.joint_orientations, 32, (q) => fixed(q, 4, Number.isFinite))) ||
     !fixed(o.joint_confidences, 32, (v) => integer(v) && v <= 3) ||
     !fixed(o.joint_validity, 32, (v) => typeof v === "boolean") ||
     (o.bone_list !== null &&
@@ -228,13 +233,32 @@ function validateQuality(fit: SkeletonFit) {
   const validMetrics = (v: SkeletonMetrics) =>
     v &&
     [v.mean_mm, v.rmse_mm, v.max_mm, v.weighted_rmse_mm].every(nonnegative);
+  const validHeadAlignment = (row: JointResidual) => {
+    const alignment = row.head_alignment;
+    if (alignment === undefined) return true;
+    return (
+      fit.schema_version === "pdse.skeleton.v2" &&
+      mapping.version === HEAD_MAPPING &&
+      row.source_name === "HEAD" &&
+      row.target_name === "head" &&
+      point(alignment?.target_mm) &&
+      point(alignment.offset_mm) &&
+      nonnegative(alignment.raw_error_after_mm) &&
+      Array.isArray(alignment.landmarks) &&
+      alignment.landmarks.length > 0 &&
+      alignment.landmarks.every((name) =>
+        observation.joint_names.includes(name),
+      )
+    );
+  };
   const validResidual = (r: JointResidual) =>
     r &&
     observation.joint_names.includes(r.source_name) &&
     skeleton.joint_names.includes(r.target_name) &&
     nonnegative(r.weight) &&
     [r.observed_mm, r.fitted_mm, r.residual_xyz_mm].every(point) &&
-    [r.error_before_mm, r.error_after_mm].every(nonnegative);
+    [r.error_before_mm, r.error_after_mm].every(nonnegative) &&
+    validHeadAlignment(r);
   if (
     !text(mapping?.version) ||
     !Array.isArray(mapping.active) ||
@@ -276,12 +300,130 @@ function validateQuality(fit: SkeletonFit) {
       pelvis.weight !== 0)
   )
     throw Error("Invalid SKEL pelvis diagnostic.");
+  if (fit.schema_version === "pdse.skeleton.v2") {
+    const { shoulders, angular_residuals } = fit.quality;
+    if (
+      (mapping.version !== "k4abt32-skel24.v2" &&
+        mapping.version !== HEAD_MAPPING) ||
+      (mapping.version === HEAD_MAPPING && quality.constraint_count > 13)
+    )
+      throw Error("Invalid SKEL position mapping.");
+    if (
+      !Number.isFinite(shoulders?.width_error_mm) ||
+      !nonnegative(shoulders.midpoint_error_mm) ||
+      !Array.isArray(angular_residuals) ||
+      !angular_residuals.every(
+        (r) =>
+          text(r?.name) &&
+          ["direction", "orientation", "landmark"].includes(r.kind) &&
+          (r.bone === undefined || skeleton.joint_names.includes(r.bone)) &&
+          positive(r.weight) &&
+          [r.error_before_deg, r.error_after_deg].every(
+            (angle) => nonnegative(angle) && angle <= 180,
+          ),
+      )
+    )
+      throw Error("Invalid SKEL shoulder or angular diagnostics.");
+  }
+}
+
+function validateShape(fit: SkeletonFit) {
+  const { betas, betas_fixed } = fit.parameters;
+  if (betas_fixed !== true || !fixed(betas, 10, Number.isFinite))
+    throw Error("Invalid SKEL shape coefficients.");
+  const template = betas.every((v) => v === 0);
+  if (fit.schema_version === "pdse.skeleton.v1") {
+    if (!template) throw Error("Expected fixed SKEL template.");
+    return;
+  }
+  const { shape } = fit;
+  if (
+    !shape ||
+    (shape.source !== "estimated" && shape.source !== "template") ||
+    !integer(shape.iterations) ||
+    !nonnegative(shape.initial_loss) ||
+    !nonnegative(shape.final_loss) ||
+    shape.final_loss > shape.initial_loss ||
+    !Array.isArray(shape.segments) ||
+    (shape.source === "estimated" &&
+      (shape.reason !== null || !shape.segments.length)) ||
+    (shape.source === "template" && (!template || !text(shape.reason))) ||
+    !shape.segments.every(
+      (s) =>
+        text(s?.name) &&
+        positive(s.weight) &&
+        (s.sigma_mm === undefined || positive(s.sigma_mm)) &&
+        [s.observed_mm, s.template_mm, s.estimated_mm].every(positive),
+    )
+  )
+    throw Error("Invalid SKEL shape diagnostics.");
+  const betaLimit =
+    fit.mapping?.version === HEAD_MAPPING &&
+    shape.segments.some((segment) => segment.name === "spine_to_head")
+      ? 3
+      : 2;
+  if (betas.some((value) => Math.abs(value) > betaLimit))
+    throw Error("SKEL shape coefficient out of range.");
+}
+
+function validateOptimization(fit: SkeletonFit) {
+  const {
+    initial_poses,
+    active_pose_indices: active,
+    frozen_pose_indices: frozen,
+    stages,
+  } = fit.optimization;
+  const required = fit.schema_version === "pdse.skeleton.v2";
+  if (
+    (required || initial_poses !== undefined) &&
+    (!initial_poses || !fixed(initial_poses, 46, Number.isFinite))
+  )
+    throw Error("Invalid initial SKEL pose.");
+  if (required || active !== undefined || frozen !== undefined) {
+    if (!Array.isArray(active) || !Array.isArray(frozen))
+      throw Error("Missing SKEL pose indices.");
+    const all = [...active, ...frozen];
+    if (
+      !fixed(all, 46, (i) => integer(i) && i < 46) ||
+      new Set(all).size !== 46
+    )
+      throw Error("Invalid SKEL pose indices.");
+  }
+  if (required || stages !== undefined) {
+    if (
+      !Array.isArray(stages) ||
+      !stages.length ||
+      !stages.every(
+        (s) =>
+          text(s?.name) &&
+          integer(s.iterations) &&
+          nonnegative(s.initial_loss) &&
+          nonnegative(s.final_loss) &&
+          text(s.termination_reason),
+      )
+    )
+      throw Error("Invalid SKEL optimizer stages.");
+  }
+  if (fit.schema_version === "pdse.skeleton.v2") {
+    const { pose_names, frozen_reasons, frozen_pose_indices } =
+      fit.optimization;
+    if (
+      !names(pose_names, 46) ||
+      !frozen_reasons ||
+      typeof frozen_reasons !== "object" ||
+      Array.isArray(frozen_reasons) ||
+      Object.keys(frozen_reasons).length !== frozen_pose_indices.length ||
+      !frozen_pose_indices.every((i) => text(frozen_reasons[i]))
+    )
+      throw Error("Invalid SKEL parameter names or freeze reasons.");
+  }
 }
 
 export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
   const fit = raw as SkeletonFit | null;
   if (
-    fit?.schema_version !== "pdse.skeleton.v1" ||
+    (fit?.schema_version !== "pdse.skeleton.v1" &&
+      fit?.schema_version !== "pdse.skeleton.v2") ||
     fit.status !== "completed" ||
     !camera(fit.coordinates) ||
     fit.coordinates.floor_applied !== false ||
@@ -309,9 +451,7 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
   )
     throw Error("SKEL result does not match the selected run.");
   if (
-    parameters?.betas_fixed !== true ||
-    !fixed(parameters.betas, 10, (v) => v === 0) ||
-    parameters.parameter_frame !== "skel_solver" ||
+    parameters?.parameter_frame !== "skel_solver" ||
     !point(parameters.trans_m) ||
     !fixed(parameters.poses_rad, 46, Number.isFinite) ||
     !Array.isArray(optimization.warnings) ||
@@ -320,6 +460,8 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
     throw Error("Invalid SKEL parameters or diagnostics.");
   validateObservation(fit.observation);
   validateSkeleton(fit.skeleton);
+  validateShape(fit);
+  validateOptimization(fit);
   validateQuality(fit);
   if (fit.floor_calibration !== null)
     parseFloorReference(fit.floor_calibration);

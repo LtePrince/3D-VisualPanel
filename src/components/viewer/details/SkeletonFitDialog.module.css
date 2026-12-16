@@ -1,0 +1,151 @@
+.dialog {
+  margin: auto;
+  padding: 0;
+  width: min(880px, 95vw);
+  max-width: 95vw;
+  max-height: 92dvh;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 12px;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+.dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--border);
+}
+.dialog header button {
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+  width: 36px;
+  height: 36px;
+}
+.dialog p,
+.summary dt,
+.coefficients dt {
+  color: var(--secondary);
+}
+.body {
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline-offset: -2px;
+}
+.body:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.body section {
+  margin-top: 22px;
+}
+.body h3 {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.headAlignment {
+  margin-top: 8px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.overview {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  align-items: start;
+  gap: 24px;
+  margin-bottom: 10px;
+}
+.summary {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  padding-block: 10px;
+}
+.summary dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.coefficients {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  margin: 12px 0;
+  gap: 8px;
+}
+.table {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+  margin-top: 8px;
+}
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  white-space: nowrap;
+}
+.table th,
+.table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+}
+.table th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.table thead {
+  color: var(--secondary);
+}
+.table tbody tr:hover {
+  background: var(--raised);
+}
+.table tbody,
+.dialog dd {
+  font:
+    12px/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.accent {
+  color: var(--accent);
+}
+.warning {
+  color: var(--warning);
+}
+.body ul {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .coefficients {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .dialog header,
+  .body {
+    padding-inline: 12px;
+  }
+  .coefficients {
+    grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
+  }
+}

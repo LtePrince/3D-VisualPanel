@@ -6,7 +6,9 @@ import {
   projectPointCloud,
 } from "../src/lib/visualization/point-cloud";
 import type { Point3 } from "../src/types/results";
+import type { SkeletonFit } from "../src/types/skeleton";
 import { floorReference } from "./fixtures/floor-reference";
+import { enhancedFit } from "./fixtures/skeleton-fit";
 
 const names: string[] = JSON.parse(
   readFileSync("public/samples/femto-bolt-keypoints.json", "utf8"),
@@ -19,14 +21,14 @@ const longPath = directory + "/json/" + longName;
 const photoPath = directory + "/json/photo.json";
 const digest = "c".repeat(64);
 const photoDigest = "f".repeat(64);
-const template = { version: "1.1.1", gender: "female" };
+const template = { version: "1.1.1", gender: "female" } as const;
 const camera = {
   frame: "depth_camera",
   unit: "mm",
   x: "right",
   y: "down",
   z: "forward",
-};
+} as const;
 const capture = {
   frame_id: 91,
   body_id: 0,
@@ -49,14 +51,14 @@ function images(timestamp: number) {
   };
 }
 const data = {
-  schema_version: "pdse.keypoints.v1",
-  skeleton_definition: "k4abt-32-v1.1",
+  schema_version: "pdse.keypoints.v1" as const,
+  skeleton_definition: "k4abt-32-v1.1" as const,
   source_file: directory + "/videos/example.mkv",
   calibration: { id: "a".repeat(64) },
-  input_type: "rgbd_recording",
+  input_type: "rgbd_recording" as const,
   joint_names: names,
   coordinates: camera,
-  bone_list: [["PELVIS", "SPINE_NAVEL"]],
+  bone_list: [["PELVIS", "SPINE_NAVEL"]] as [string, string][],
   frames: [
     {
       frame_id: 91,
@@ -84,7 +86,7 @@ const data = {
 const photo = {
   ...data,
   source_file: directory + "/photos/standing",
-  input_type: "rgbd_photo",
+  input_type: "rgbd_photo" as const,
   calibration: { id: "e".repeat(64) },
   frames: [
     {
@@ -117,7 +119,7 @@ const photoRun = {
 };
 const completed = { ...run, id: "example-skeleton-1a2b3c4d", modified: 30 };
 
-function manifest(item: typeof run) {
+function manifest(item: typeof run): SkeletonFit {
   const source = item.id === photoRun.id ? photo : data;
   const joints = Array.from({ length: 24 }, (_, i) =>
     i ? "joint" + i : "pelvis",
@@ -130,7 +132,7 @@ function manifest(item: typeof run) {
   const metrics = { mean_mm: 2, rmse_mm: 2, weighted_rmse_mm: 2, max_mm: 2 };
   const fitted = body.joint_positions
     .slice(0, 24)
-    .map(([x, y, z]) => [x + 2, y, z]);
+    .map(([x, y, z]): Point3 => [x + 2, y, z]);
   return {
     schema_version: "pdse.skeleton.v1",
     status: "completed",
@@ -365,8 +367,12 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
         );
         if (!item) return route.fulfill({ status: 404 });
         const artifact = url.searchParams.get("artifact")!;
-        if (artifact === "result.json")
-          return route.fulfill({ json: manifest(item) });
+        if (artifact === "result.json") {
+          const fit = manifest(item);
+          return route.fulfill({
+            json: item.id === run.id ? fit : enhancedFit(fit),
+          });
+        }
         state.meshes.push(artifact);
         return route.fulfill({
           contentType: "model/obj",
@@ -400,8 +406,12 @@ function fitButton(page: Page, id = run.id) {
 
 function fitQuality(page: Page) {
   return page
-    .locator(".skeleton-workspace .source-panel details")
-    .filter({ hasText: "FIT QUALITY" });
+    .locator(".skeleton-workspace .source-panel")
+    .getByRole("button", { name: /^FIT QUALITY/ });
+}
+
+function qualityDialog(page: Page) {
+  return page.getByRole("dialog", { name: "Fit quality" });
 }
 
 async function loadedRgb(page: Page, frameId: number) {
@@ -473,7 +483,8 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
   await expect(
     left.getByRole("switch", { name: "Photo results" }),
   ).toBeVisible();
-  await expect(fitQuality(page)).toHaveJSProperty("open", false);
+  await expect(fitQuality(page)).toBeDisabled();
+  await expect(qualityDialog(page)).toBeHidden();
   await expect(left).not.toContainText("DISPLAY LAYERS");
   const right = page.getByRole("complementary", { name: "Skeleton results" });
   await expect(right).toContainText("SKELETON FILES");
@@ -589,12 +600,13 @@ test("a paused capture survives opening and closing a fit and drops its RGB whil
   });
   await expect(slider).toHaveValue("0");
   await expect(entry).toHaveAttribute("aria-pressed", "true");
-  await expect(quality).toHaveJSProperty("open", true);
+  await expect(quality).toBeEnabled();
+  await expect(qualityDialog(page)).toBeHidden();
   await expect(page.getByText(/Saved snapshot/)).toHaveCount(0);
   await loadedRgb(page, 91);
   await entry.click();
   await expect(entry).toHaveAttribute("aria-pressed", "false");
-  await expect(quality).toHaveJSProperty("open", false);
+  await expect(quality).toBeDisabled();
   await expect(preview).toBeVisible();
   await expect(slider).toHaveValue("0");
   await loadedRgb(page, 91);
@@ -798,7 +810,8 @@ test("completion refreshes all files, opens the exact result and keeps the list 
     "aria-pressed",
     "true",
   );
-  await expect(fitQuality(page)).toHaveJSProperty("open", true);
+  await expect(fitQuality(page)).toBeEnabled();
+  await expect(qualityDialog(page)).toBeHidden();
   const n = state.lists;
   const image = await loadedRgb(page, 91);
   const previews = state.previews.length;
@@ -824,12 +837,9 @@ test("joint selection highlights the canvas without changing the fit summary or 
   const canvas = page.getByTestId("skeleton-fit-canvas");
   await expect(canvas).toBeVisible({ timeout: 15000 });
   const quality = fitQuality(page);
-  await expect(quality.getByText("Iteration limit reached")).toBeVisible();
-  const metrics = quality.getByRole("table", {
-    name: "Fit errors in millimeters",
-  });
-  await expect(metrics).toBeVisible();
-  await expect(quality).not.toContainText(/K4ABT|SKEL|Diagnostic only/);
+  await expect(quality).toContainText("RMSE 2.00 mm");
+  const dialog = qualityDialog(page);
+  await expect(dialog).toBeHidden();
   const summary = await quality.innerText();
   await expect(
     page.getByRole("combobox", { name: "Selected joint" }),
@@ -861,8 +871,18 @@ test("joint selection highlights the canvas without changing the fit summary or 
   await expect.poll(overlay).not.toBe(before);
   expect(await quality.innerText()).toBe(summary);
   const rect = await canvas.boundingBox();
-  await quality.locator("summary").click();
-  await expect(quality).toHaveJSProperty("open", false);
+  await quality.click();
+  await expect(dialog.getByText("Iteration limit reached")).toBeVisible();
+  const metrics = dialog.getByRole("table", {
+    name: "Fit errors in millimeters",
+  });
+  await expect(metrics).toBeVisible();
+  await expect(dialog).toContainText("Template shape");
+  await expect(dialog).not.toContainText("corrected target");
+  await expect(dialog).toContainText("No angular constraints recorded.");
+  await dialog.getByRole("button", { name: "Close fit quality" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(quality).toBeFocused();
   expect(await canvas.boundingBox()).toEqual(rect);
   const camera = page.getByRole("combobox", { name: "Camera view" });
   await expect(camera).toBeVisible();
@@ -881,11 +901,13 @@ test("joint selection highlights the canvas without changing the fit summary or 
   await expect(camera).toHaveValue("back");
   await page.getByRole("button", { name: "Reset view" }).click();
   await expect(camera).toHaveValue("orbit");
-  await expect(quality).toHaveJSProperty("open", false);
-  await quality.locator("summary").click();
+  await expect(dialog).toBeHidden();
+  await quality.click();
   await expect(metrics).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(quality).toBeFocused();
   expect(await quality.innerText()).toBe(summary);
-  await quality.locator("summary").click();
   const gl = await page
     .getByTestId("skeleton-mesh-canvas")
     .evaluate((c) => !!(c as HTMLCanvasElement).getContext("webgl2"));
@@ -910,11 +932,163 @@ test("joint selection highlights the canvas without changing the fit summary or 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "PNG ↓" }).click();
   expect((await download).suggestedFilename()).toBe("pdse-skeleton-fit.png");
-  await expect(quality).toHaveJSProperty("open", false);
+  await expect(dialog).toBeHidden();
   await fitButton(page, photoRun.id).click();
   await loadedRgb(page, 59);
-  await expect(quality).toHaveJSProperty("open", true);
+  await expect(quality).toBeEnabled();
+  await expect(dialog).toBeHidden();
+  await quality.click();
+  await expect(dialog).toContainText("Frame 59");
+  await expect(dialog).toContainText("Estimated from segment lengths");
+  await page.keyboard.press("Escape");
   await expect(fitButton(page)).toHaveAttribute("aria-pressed", "false");
+});
+
+test("HEAD residuals start at the corrected target while selection highlights the SDK marker", async ({
+  page,
+}) => {
+  await setup(page);
+  const fit = enhancedFit(structuredClone(manifest(photoRun)));
+  fit.mapping.version = "k4abt32-skel24.v3";
+  const raw: Point3 = [440, -700, 1850];
+  const target: Point3 = [452, -735, 1850];
+  const fitted: Point3 = [560, -735, 1850];
+  const pair = { source_name: "HEAD", target_name: "head", weight: 1 };
+  const excluded = fit.mapping.excluded.find(
+    (row) => row.source_name === "HEAD",
+  )!;
+  excluded.source_name = fit.mapping.active[0].source_name;
+  fit.mapping.active[0] = pair;
+  fit.observation.joint_positions[names.indexOf("HEAD")] = raw;
+  fit.skeleton.joint_names[1] = "head";
+  fit.skeleton.joint_positions_mm[1] = fitted;
+  fit.quality.joint_residuals[0] = {
+    ...pair,
+    observed_mm: raw,
+    fitted_mm: fitted,
+    residual_xyz_mm: [108, 0, 0],
+    error_before_mm: 118,
+    error_after_mm: 108,
+    head_alignment: {
+      target_mm: target,
+      offset_mm: [12, -35, 0],
+      raw_error_after_mm: 125,
+      landmarks: ["NOSE", "EAR_LEFT", "EAR_RIGHT"],
+    },
+  };
+  await page.route("**/api/v1/skeletons/file?*", (route) =>
+    new URL(route.request().url()).searchParams.get("artifact") ===
+    "result.json"
+      ? route.fulfill({ json: fit })
+      : route.fallback(),
+  );
+  await page.getByLabel("Reference grid").uncheck();
+  await page.getByLabel("Bone connections").uncheck();
+  await fitButton(page, photoRun.id).click();
+  await fitQuality(page).click();
+  const dialog = qualityDialog(page);
+  await expect(dialog).toContainText("HEAD uses a corrected target.");
+  await expect(dialog).toContainText("X +12.00 · Y -35.00 · Z 0.00");
+  await expect(dialog).toContainText("Raw distance after fitting · 125.00 mm");
+  await expect(dialog).toContainText("NOSE, EAR_LEFT, EAR_RIGHT");
+  await page.keyboard.press("Escape");
+  const canvas = page.getByTestId("skeleton-fit-canvas");
+  await expect(canvas).toBeVisible();
+  const size = await canvas.evaluate((node) => ({
+    width: node.clientWidth,
+    height:
+      parseFloat(getComputedStyle(node.parentElement!).minHeight) ||
+      node.clientHeight,
+  }));
+  const project = (p: Point3) =>
+    projectPointCloud(
+      p,
+      normalAlignedFrame(floorReference.result.plane.n),
+      DEFAULT_VIEW,
+      size.width,
+      size.height,
+    );
+  const painted = (point: Point3, dx = 0) =>
+    canvas.evaluate(
+      (node, [x, y, dx]) => {
+        const ctx = (node as HTMLCanvasElement).getContext("2d")!;
+        const pixels = ctx.getImageData(
+          Math.round(x + dx) - 1,
+          Math.round(y) - 1,
+          3,
+          3,
+        );
+        return pixels.data.some((value, i) => i % 4 === 3 && value > 0);
+      },
+      [...project(point), dx],
+    );
+  await expect.poll(() => painted(raw)).toBe(true);
+  expect(await painted(target)).toBe(false);
+  await page.getByLabel("Residuals").check();
+  await expect.poll(() => painted(target)).toBe(true);
+  expect(await painted(raw, -6)).toBe(false);
+  const [x, y] = project(fitted);
+  await canvas.click({ position: { x, y } });
+  await expect.poll(() => painted(raw, -6)).toBe(true);
+});
+
+test("fit quality scrolls inside the dialog on a narrow display", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await setup(page, false);
+  await fitButton(page, photoRun.id).click();
+  const trigger = fitQuality(page);
+  await trigger.click();
+  const dialog = qualityDialog(page);
+  const body = dialog.getByRole("region", { name: "Fit details" });
+  const close = dialog.getByRole("button", { name: "Close fit quality" });
+  const box = await close.boundingBox();
+  await expect(dialog).toContainText("Shoulder width error");
+  await expect(dialog).toContainText("Angular constraints");
+  await expect(dialog).toContainText("45 / 46");
+  await expect(dialog).toContainText("-1.00 mm");
+  await expect(
+    dialog
+      .getByRole("table", { name: "Joint errors in millimeters" })
+      .locator("tbody tr"),
+  ).toHaveCount(8);
+  await expect(
+    dialog.getByLabel("Shape coefficients").locator("dd"),
+  ).toHaveCount(10);
+  await expect(dialog.getByLabel("Shape coefficients")).toContainText("0.3120");
+  await expect(
+    dialog.getByRole("table", { name: "Segment lengths in millimeters" }),
+  ).toContainText("314.00");
+  await expect(
+    dialog.getByRole("table", { name: "Angular errors in degrees" }),
+  ).toContainText("-12.00");
+  await expect(
+    dialog
+      .getByRole("table", { name: "Optimization stages" })
+      .locator("tbody tr"),
+  ).toHaveCount(3);
+  const parameters = dialog.getByRole("table", {
+    name: "Pose parameters in radians",
+  });
+  await expect(parameters.locator("tbody tr")).toHaveCount(46);
+  await expect(
+    parameters.getByRole("row", { name: /head_twist/ }),
+  ).toContainText("0.4000");
+  await expect(parameters).toContainText("missing hand direction");
+  await body.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  expect(await body.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  expect(await body.evaluate((node) => node.scrollWidth)).toBeLessThanOrEqual(
+    await body.evaluate((node) => node.clientWidth),
+  );
+  expect(await close.boundingBox()).toEqual(box);
+  await expect(close).toBeInViewport();
+  await close.click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(body).toHaveJSProperty("scrollTop", 0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });
 
 test("changing the JSON clears fit and body selection while stale runs remain available without weights", async ({

@@ -47,6 +47,12 @@ export type JointResidual = {
   residual_xyz_mm: Point3;
   error_before_mm: number;
   error_after_mm: number;
+  head_alignment?: {
+    target_mm: Point3;
+    offset_mm: Point3;
+    raw_error_after_mm: number;
+    landmarks: string[];
+  };
 };
 export type SkeletonMetrics = {
   mean_mm: number;
@@ -66,8 +72,69 @@ type JointMapping = {
   target_name: string | null;
   weight: number;
 };
-export type SkeletonFit = {
+type PositionQuality = {
+  constraint_count: number;
+  before: SkeletonMetrics;
+  after: SkeletonMetrics;
+  joint_residuals: JointResidual[];
+  pelvis_diagnostic?: JointResidual;
+};
+type Optimization = {
+  termination_reason: string;
+  warnings: string[];
+};
+type SolverDetails = {
+  initial_poses: number[];
+  active_pose_indices: number[];
+  frozen_pose_indices: number[];
+  stages: {
+    name: string;
+    iterations: number;
+    initial_loss: number;
+    final_loss: number;
+    termination_reason: string;
+  }[];
+};
+type LegacyFit = {
   schema_version: "pdse.skeleton.v1";
+  quality: PositionQuality;
+  optimization: Optimization & Partial<SolverDetails>;
+};
+type SkeletonFitV2 = {
+  schema_version: "pdse.skeleton.v2";
+  shape: {
+    source: "estimated" | "template";
+    reason: string | null;
+    iterations: number;
+    initial_loss: number;
+    final_loss: number;
+    segments: {
+      name: string;
+      observed_mm: number;
+      template_mm: number;
+      estimated_mm: number;
+      weight: number;
+      sigma_mm?: number;
+    }[];
+  };
+  quality: PositionQuality & {
+    shoulders: { width_error_mm: number; midpoint_error_mm: number };
+    angular_residuals: {
+      name: string;
+      kind: "direction" | "orientation" | "landmark";
+      bone?: string;
+      error_before_deg: number;
+      error_after_deg: number;
+      weight: number;
+    }[];
+  };
+  optimization: Optimization &
+    SolverDetails & {
+      pose_names: string[];
+      frozen_reasons: Record<string, string>;
+    };
+};
+export type SkeletonFit = (LegacyFit | SkeletonFitV2) & {
   status: "completed";
   input: Omit<SkeletonSelection, "path"> & {
     schema_version: "pdse.keypoints.v1";
@@ -83,6 +150,7 @@ export type SkeletonFit = {
     bone_list: [string, string][] | null;
     coordinates: CameraCoordinates;
     joint_positions: Point3[];
+    joint_orientations?: [number, number, number, number][];
     joint_validity: boolean[];
     joint_confidences: number[];
   };
@@ -112,15 +180,4 @@ export type SkeletonFit = {
     joint_orientations: [Point3, Point3, Point3][];
   };
   meshes: { skeleton: "skeleton.obj"; skin: "skin.obj" };
-  quality: {
-    constraint_count: number;
-    before: SkeletonMetrics;
-    after: SkeletonMetrics;
-    joint_residuals: JointResidual[];
-    pelvis_diagnostic?: JointResidual;
-  };
-  optimization: {
-    termination_reason: string;
-    warnings: string[];
-  };
 };

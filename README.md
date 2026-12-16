@@ -39,7 +39,13 @@ Use **Refresh** to retry model discovery and reload the saved fits and current b
 
 The **RGB** window shows the original photo or paused recording frame. Enlarge or collapse it independently of the 3D view. Missing media or a mismatch in capture ID, timestamp or camera calibration shows **RGB unavailable**. The 3D view stays usable.
 
-**FIT QUALITY** at the bottom left starts collapsed. It opens automatically when a new or saved fit loads, compares errors before and after fitting, and can be collapsed again. Click a joint to highlight it in the 3D view. Pelvis diagnostics stay separate. Check the optimization warning if the solver reached its iteration limit. Residuals measure agreement with SDK estimates. The solver keeps the template shape fixed and cannot fit independent head turns. The result cannot establish anatomical accuracy.
+**FIT QUALITY** at the bottom left shows the final position RMSE once a fit loads. Click the button to open the report. The title and close button stay visible while you scroll. Click **×** or press **Esc** to return to the same view. Loading a new or saved fit leaves the report closed. Selecting a mapped joint on the canvas highlights the pair and shows the final error.
+
+The report compares position errors before and after fitting in millimeters. A negative change means a smaller error. The X, Y and Z residuals are fitted minus target in depth-camera coordinates. Pelvis position stays separate from the position metrics. Check the stop reason and warnings before comparing fits. Errors measure agreement with SDK estimates and cannot establish anatomical accuracy.
+
+SDK `HEAD` and SKEL `head` can represent different locations. When PDSE corrects the target, the head error and residual line use that target. **Joint errors** shows the offset from SDK `HEAD`, the distance between the original markers after fitting, and the landmarks used. Both markers stay at their recorded positions.
+
+For `pdse.skeleton.v2`, PDSE uses available segment lengths to estimate ten body shape coefficients, then holds them fixed during pose fitting. The report shows the coefficients, measured and modeled segment lengths, any template fallback reason, shoulder width and midpoint errors, and angular errors in degrees. A positive shoulder width error means the fitted shoulders are farther apart than the observed shoulders. Inspect stage iterations and losses, then check initial and final angles in radians for all 46 pose parameters, including which were frozen and why. The viewer also opens fixed-template `pdse.skeleton.v1` fits and displays the diagnostics saved with them.
 
 **Export fit JSON** becomes available when a fit loads and downloads its saved manifest. **PNG** captures the 3D view. PDSE keeps both OBJ files alongside the manifest in `skeletons/<id>/` under the selected resource directory.
 

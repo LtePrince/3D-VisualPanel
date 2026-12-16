@@ -114,7 +114,8 @@ function drawOverlay(
     ctx.strokeStyle = token("--error");
     for (const row of quality.joint_residuals) {
       ctx.lineWidth = row === residual ? 3 : 1.5;
-      line(cameraPoint(row.observed_mm), cameraPoint(row.fitted_mm));
+      const target = row.head_alignment?.target_mm ?? row.observed_mm;
+      line(cameraPoint(target), cameraPoint(row.fitted_mm));
     }
   }
   ctx.lineWidth = 1.5;
@@ -146,15 +147,17 @@ function drawOverlay(
     ctx.strokeStyle = text;
     circle([x, y], 9);
     if (residual && layers.observation && layers.joints) {
+      // Highlight the recorded joints even when the solver used a corrected target.
       const other = cameraPoint(
         joint.layer === "skel" ? residual.observed_mm : residual.fitted_mm,
       );
       ctx.strokeStyle = joint.layer === "skel" ? accent : skelColor;
       circle(other, 6);
     }
+    const prefix = residual?.head_alignment ? "corrected error " : "";
     const label =
       joint.name +
-      (residual ? ` · ${residual.error_after_mm.toFixed(2)} mm` : "");
+      (residual ? ` · ${prefix}${residual.error_after_mm.toFixed(2)} mm` : "");
     ctx.font = "11px ui-monospace, monospace";
     const size = ctx.measureText(label).width + 12;
     const left = x + size + 14 < width ? x + 12 : x - size - 12;

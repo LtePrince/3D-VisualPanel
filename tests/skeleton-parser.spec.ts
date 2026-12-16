@@ -15,6 +15,7 @@ import type { Resource } from "../src/types/resources";
 import type { Point3 } from "../src/types/results";
 import type { SkeletonFit, SkeletonRun } from "../src/types/skeleton";
 import { floorReference } from "./fixtures/floor-reference";
+import { enhancedFit } from "./fixtures/skeleton-fit";
 
 const source: Resource = {
   id: "source",
@@ -53,6 +54,10 @@ const camera = {
 const names = Array.from({ length: 32 }, (_, i) =>
   i ? "Source" + i : "PELVIS",
 );
+names[13] = "HEAD";
+names[14] = "NOSE";
+names[15] = "EAR_LEFT";
+names[16] = "EAR_RIGHT";
 const positions = names.map((_, i): Point3 => [i, 0, 1000]);
 const body = {
   body_id: 0,
@@ -79,11 +84,12 @@ const recording = {
   ],
 } as const;
 
-function manifest(): SkeletonFit {
+function manifest(count = run.constraint_count): SkeletonFit {
   const joints = Array.from({ length: 24 }, (_, i) =>
     i ? "Target" + i : "pelvis",
   );
-  const active = names.slice(1, 9).map((name, i) => ({
+  joints[13] = "head";
+  const active = names.slice(1, count + 1).map((name, i) => ({
     source_name: name,
     target_name: joints[i + 1],
     weight: 1,
@@ -113,7 +119,7 @@ function manifest(): SkeletonFit {
       version: "test",
       active,
       excluded: names
-        .filter((_, i) => i === 0 || i > 8)
+        .filter((_, i) => i === 0 || i > count)
         .map((name) => ({
           source_name: name,
           target_name: null,
@@ -268,6 +274,147 @@ test("SKEL history requires complete, distinct runs and immutable source identit
     { keypoints_file: "other.json" },
   ])
     assert.throws(() => parseSkeletonFit(fit, { ...run, ...mismatch }));
+});
+
+test("v2 reads shape and solver diagnostics without changing the manifest", () => {
+  const fit = enhancedFit(manifest());
+  const original = structuredClone(fit);
+  assert.deepEqual(parseSkeletonFit(fit, run), original);
+  const fallback = enhancedFit(manifest());
+  fallback.shape = {
+    source: "template",
+    reason: "insufficient_segments",
+    segments: [],
+    initial_loss: 0,
+    final_loss: 0,
+    iterations: 0,
+  };
+  fallback.parameters.betas.fill(0);
+  fallback.quality.angular_residuals = [];
+  assert.deepEqual(parseSkeletonFit(fallback, run), fallback);
+  fallback.parameters.betas[0] = 0.5;
+  assert.throws(() => parseSkeletonFit(fallback, run));
+  assert.throws(() =>
+    parseSkeletonFit({ ...fit, schema_version: "pdse.skeleton.v1" }, run),
+  );
+  assert.throws(() =>
+    parseSkeletonFit({ ...fit, schema_version: "pdse.skeleton.v3" }, run),
+  );
+  assert.throws(() =>
+    parseSkeletonFit(
+      { ...manifest(), schema_version: "pdse.skeleton.v2" },
+      run,
+    ),
+  );
+});
+
+test("v3 mapping accepts a thirteenth HEAD position and rejects unknown mappings", () => {
+  const fit = enhancedFit(manifest(13));
+  fit.mapping.version = "k4abt32-skel24.v3";
+  const headRun = { ...run, constraint_count: 13 };
+  const parsed = parseSkeletonFit(fit, headRun);
+  const head = parsed.quality.joint_residuals.find(
+    (row) => row.source_name === "HEAD",
+  );
+  assert.equal(head?.target_name, "head");
+  fit.mapping.version = "k4abt32-skel24.v4";
+  assert.throws(() => parseSkeletonFit(fit, headRun));
+  const extra = enhancedFit(manifest(14));
+  extra.mapping.version = "k4abt32-skel24.v3";
+  assert.throws(() =>
+    parseSkeletonFit(extra, { ...run, constraint_count: 14 }),
+  );
+});
+
+test("only a mapped v3 HEAD can carry a corrected target and its SDK landmarks", () => {
+  const fit = enhancedFit(manifest(13));
+  const headRun = { ...run, constraint_count: 13 };
+  fit.mapping.version = "k4abt32-skel24.v3";
+  const row = fit.quality.joint_residuals[12];
+  const alignment = {
+    target_mm: [13, 2, 1000] as Point3,
+    offset_mm: [0, 2, 0] as Point3,
+    raw_error_after_mm: 1,
+    landmarks: ["NOSE", "EAR_LEFT", "EAR_RIGHT"],
+  };
+  row.head_alignment = alignment;
+  row.residual_xyz_mm = [0, -1, 0];
+  const original = structuredClone(fit);
+  assert.deepEqual(parseSkeletonFit(fit, headRun), original);
+  for (const invalid of [
+    { target_mm: [1, 2] },
+    { offset_mm: [0, Infinity, 0] },
+    { raw_error_after_mm: -1 },
+    { landmarks: [] },
+    { landmarks: ["unknown"] },
+  ]) {
+    Object.assign(row, { head_alignment: { ...alignment, ...invalid } });
+    assert.throws(() => parseSkeletonFit(fit, headRun));
+  }
+  row.head_alignment = alignment;
+  fit.mapping.version = "k4abt32-skel24.v2";
+  assert.throws(() => parseSkeletonFit(fit, headRun));
+  fit.mapping.version = "k4abt32-skel24.v3";
+  fit.quality.joint_residuals[0].head_alignment = alignment;
+  assert.throws(() => parseSkeletonFit(fit, headRun));
+});
+
+test("only v3 mapping with a spine_to_head segment widens the shape bounds", () => {
+  const fit = enhancedFit(manifest(13));
+  const headRun = { ...run, constraint_count: 13 };
+  fit.mapping.version = "k4abt32-skel24.v3";
+  fit.parameters.betas[0] = -2;
+  assert.deepEqual(parseSkeletonFit(fit, headRun), fit);
+  fit.parameters.betas[0] = -2.01;
+  assert.throws(() => parseSkeletonFit(fit, headRun));
+  fit.shape.segments.push({ ...fit.shape.segments[0], name: "spine_to_head" });
+  fit.parameters.betas[0] = -3;
+  fit.parameters.betas[1] = 3;
+  assert.deepEqual(parseSkeletonFit(fit, headRun), fit);
+  for (const value of [-3.01, 3.01]) {
+    fit.parameters.betas[0] = value;
+    assert.throws(() => parseSkeletonFit(fit, headRun));
+  }
+  const legacy = enhancedFit(manifest());
+  legacy.shape.segments = fit.shape.segments;
+  legacy.parameters.betas[0] = 2.01;
+  assert.throws(() => parseSkeletonFit(legacy, run));
+});
+
+test("v2 rejects invalid shape, angles, pose partition and stages", () => {
+  const fit = enhancedFit(manifest());
+  const mutations: ((f: typeof fit) => void)[] = [
+    (f) => f.parameters.betas.pop(),
+    (f) => (f.parameters.betas[0] = -2.01),
+    (f) => (f.parameters.betas[2] = NaN),
+    (f) => (f.mapping.version = "k4abt32-skel24.v1"),
+    (f) => (f.shape.segments = []),
+    (f) => (f.shape.segments[0].observed_mm = -1),
+    (f) => (f.shape.segments[0].sigma_mm = 0),
+    (f) => (f.shape.segments[0].weight = Infinity),
+    (f) => (f.shape.initial_loss = -1),
+    (f) => (f.shape.final_loss = 2 * f.shape.initial_loss),
+    (f) => (f.shape.reason = "no_data"),
+    (f) => (f.quality.shoulders.width_error_mm = Infinity),
+    (f) => (f.quality.shoulders.midpoint_error_mm = -1),
+    (f) => (f.quality.angular_residuals[0].weight = -1),
+    (f) => (f.quality.angular_residuals[0].error_after_deg = 181),
+    (f) => (f.optimization.pose_names[1] = f.optimization.pose_names[0]),
+    (f) => (f.optimization.initial_poses[4] = Infinity),
+    (f) => (f.optimization.frozen_reasons = {}),
+    (f) => (f.optimization.frozen_reasons = { 42: "wrong_index" }),
+    (f) => f.optimization.active_pose_indices.pop(),
+    (f) => (f.optimization.active_pose_indices[0] = 45),
+    (f) => (f.optimization.active_pose_indices[0] = 46),
+    (f) => (f.optimization.stages[0].iterations = 0.5),
+    (f) => (f.optimization.stages[0].final_loss = NaN),
+    (f) => (f.optimization.stages = []),
+  ];
+  for (const mutate of mutations) {
+    const invalid = structuredClone(fit);
+    mutate(invalid);
+    assert.throws(() => parseSkeletonFit(invalid, run));
+  }
 });
 
 test("SKEL rejects unsafe geometry, mappings, diagnostics and artifact paths", () => {

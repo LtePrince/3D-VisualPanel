@@ -11,7 +11,7 @@ This document defines current features and future interaction goals. Synchronize
 - Connect through the Next.js server's PDSE proxy and configure the resource directory, defaulting to backend `outputs`. The backend address is deployment configuration, not a browser preference. Discover JSON, RGBD video, complete photo folders, masks, saved floor references, and persisted photo-analysis runs through their backend endpoints.
 - Keypoints display lists keypoint JSON files, supports references to backend-accessible paths and opens local files directly.
 - Play, seek and step through keypoints. Inspect joint coordinates, confidence and validity across results.
-- Skeleton display asks PDSE to fit a fixed-shape SKEL model to keypoints from a photo or a paused recording frame. Saved fits can be reopened for comparison.
+- Skeleton display asks PDSE to estimate SKEL shape and pose from a photo or a paused recording frame. Saved fits can be reopened for comparison.
 - Record RGBD MKV or capture interval photo sequences through PDSE, sharing an RGB preview with acquisition. A photo is a complete RGB/depth/IR/metadata folder.
 - Upload or select RGBD videos/photos, invoke CPU/CUDA offline inference, inspect processed captures and separate mask output, and cancel inference.
 - Start/stop a calibration session, display IMU/depth points, request a stationary floor estimate, and inspect/download accepted backend results.
@@ -19,7 +19,7 @@ This document defines current features and future interaction goals. Synchronize
 - Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations, saved SKEL fits and surface analyses appear in their own views.
 - Keep hidden entries and references in browser storage. PDSE stores no corresponding registry and performs actual resource I/O and deletion.
 
-Pure RGB inference, continuous RGB/depth playback, calibrated 2D overlays, real-time human analysis, video surface analysis and fusion, personalized body shape estimation and general posture, trajectory and asymmetry metrics remain planned.
+Pure RGB inference, continuous RGB/depth playback, calibrated 2D overlays, real-time human analysis, video surface analysis and fusion, multi-frame body shape estimation and general posture, trajectory and asymmetry metrics remain planned.
 
 ## 2. User Workflow
 
@@ -97,7 +97,11 @@ Prefer the floor reference embedded in the loaded JSON; otherwise use the newest
 
 **Display layers** toggles confidence-coded K4ABT points, the 24 SKEL joints, bone connections, skeleton and skin wireframes, residuals and the reference grid. Selecting a mapped joint shows its final error in millimeters. Layer choices persist across source changes on the page. Export the fit as JSON or the viewport as PNG.
 
-**Fit quality** starts collapsed and opens when a fit loads. It compares errors against SDK observations before and after fitting (mm) and shows the constraint count, stop reason and warnings. The model estimates unobserved joints. The current solver keeps the head pose fixed relative to the torso.
+**Fit quality** stays at the bottom left. It is disabled until a fit loads, then displays the final position RMSE. Click to open a scrollable dialog. Loading a fit never opens the dialog automatically. **×** and **Esc** close it and return focus to the button.
+
+The report compares overall and per-joint position errors against SDK observations in millimeters. It includes changes, final X/Y/Z residuals in the depth camera frame, the position constraint count, optional pelvis diagnostic, stop reason and warnings. New v2 results also report signed shoulder width error (fit minus SDK), shoulder midpoint error, ten shape coefficients, segment lengths or template fallback reason, angular errors in degrees, and the initial and final values of all 46 pose angles in radians. Check the active parameters, freeze reasons and per-stage losses and iterations. PDSE chooses constraints from available observations. The viewer accepts older fixed-template v1 results and shows only the data recorded for them. Unobserved joints remain model estimates.
+
+When PDSE corrects the head target to account for different joint definitions, the head error and residual line use that target. **Joint errors** shows the X/Y/Z offset from SDK `HEAD`, the raw distance between the two head markers after fitting, and the landmarks used. Selection keeps both markers in place.
 
 The following requirements cover current 3D inspection and planned 2D, body-segment and extended-skeleton views.
 
@@ -202,7 +206,7 @@ The current workflows meet the following functional scope:
 
 ### 10.2 Planned Scope
 
-Future RGB analysis, synchronized overlays, live human analysis, video surface fusion, personalized body shape estimation and general motion metrics retain the following goals.
+Future RGB analysis, synchronized overlays, live human analysis, video surface fusion, multi-frame body shape estimation and general motion metrics retain the following goals.
 
 - Both RGB and RGBD analysis can be started through the interface, with clear input and execution states.
 - Live or offline images and keypoint overlays correspond to the same frame, with synchronized 3D skeletons and metrics.
