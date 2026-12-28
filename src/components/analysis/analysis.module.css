@@ -13,6 +13,57 @@
   margin-top: 18px;
 }
 
+.measurements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--border);
+}
+
+.measurements section {
+  min-width: 0;
+  padding: 16px 20px;
+  background: var(--surface);
+}
+
+.measurements h3 {
+  margin-bottom: 10px;
+  font-size: 14px;
+}
+
+.measurements dl > div,
+.measurements dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.measurements dl > div {
+  padding: 6px 0;
+}
+
+.measurements strong {
+  min-width: 10ch;
+  color: var(--accent);
+  font:
+    14px ui-monospace,
+    monospace;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .measurements {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .stages {
   margin-top: 20px;
   border: 1px solid var(--border);

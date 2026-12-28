@@ -1,8 +1,40 @@
-import type { AnalysisArtifacts, AnalysisInputs } from "@/types/analysis";
+import type {
+  AnalysisArtifacts,
+  AnalysisInputs,
+  PostureFit,
+  PostureReport,
+} from "@/types/analysis";
 import type { Job } from "@/types/resources";
 import type { Settings } from "@/types/results";
-import { analysisParsers, parseLatestAnalysis } from "../results/analysis";
+import {
+  analysisParsers,
+  parseLatestAnalysis,
+  parsePostureFits,
+  parsePostureReport,
+} from "../results/analysis";
 import { api, apiUrl } from "./client";
+import { listSkeletons } from "./skeleton";
+
+export async function listPostureFits(
+  settings: Settings,
+  signal: AbortSignal,
+): Promise<PostureFit[]> {
+  return parsePostureFits(await listSkeletons(settings, signal));
+}
+
+export async function readPosture(
+  settings: Settings,
+  fit: PostureFit,
+  signal: AbortSignal,
+): Promise<PostureReport> {
+  const raw = await api<unknown>(
+    settings,
+    "/analyses/posture",
+    { signal },
+    { skeleton_id: fit.id },
+  );
+  return parsePostureReport(raw, fit);
+}
 
 export const startPhotoAnalysis = (
   settings: Settings,

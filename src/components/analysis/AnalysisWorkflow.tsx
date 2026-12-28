@@ -179,12 +179,12 @@ function PhotoWorkflow({
         {busy && !active && (
           <span className="hint">Wait for the active task to finish.</span>
         )}
-        {manifest && <span className="chip">{manifest.status}</span>}
+        {manifest && (
+          <span className="chip" role="status">
+            {manifest.status}
+          </span>
+        )}
       </WorkflowHeader>
-      <p className="hint">
-        Use a back-facing RGBD photo with one visible person and reliable
-        shoulders and hips. This workflow reuses existing inference results.
-      </p>
       {analysis.error && (
         <div role="alert">
           <p className="error-text">{analysis.error}</p>
@@ -195,29 +195,6 @@ function PhotoWorkflow({
         <p className="error-text" role="alert">
           {manifest?.error || analysis.job?.error}
         </p>
-      )}
-      {manifest && (
-        <>
-          <p className="hint">
-            Frame {manifest.frame_id} · Body {manifest.body_id} · Floor
-            reference:{" "}
-            {manifest.floor_calibration.selection === "embedded_in_keypoints"
-              ? "embedded in keypoints"
-              : "latest at analysis"}{" "}
-            · {new Date(manifest.created * 1000).toLocaleString()}
-          </p>
-          {manifest.warnings.map((warning) => (
-            <p className="hint" key={warning}>
-              {warning}
-            </p>
-          ))}
-          {manifest.status === "completed" && (
-            <p className="hint">
-              Photo analysis complete. Contours and the estimated spinal surface
-              line are available.
-            </p>
-          )}
-        </>
       )}
       <WorkflowStages
         key={`${manifest?.id ?? "idle"}:${manifest?.stage ?? "idle"}:${autoOpen}`}
@@ -266,7 +243,9 @@ export function AnalysisWorkflow({
           ? "Video analysis is planned. Select Photo for the current workflow."
           : !source
             ? "Select an RGBD photo to begin."
-            : "Run RGBD photo inference first so matching masks and keypoints are available."}
+            : !matched.masks
+              ? "No matching masks. Run photo inference first."
+              : "No matching keypoints JSON. Run photo inference first."}
       </p>
       <WorkflowStages manifest={null} />
     </section>

@@ -1,5 +1,39 @@
 import type { FloorReference } from "./calibration";
 import type { Point3 } from "./results";
+import type { SkeletonFit, SkeletonRun, SkeletonSelection } from "./skeleton";
+
+export type PostureFit = SkeletonRun &
+  Pick<SkeletonFit["input"], "source_file" | "input_type">;
+
+export type PostureMetric<T = Record<string, number>> = {
+  joints: string[];
+  joint?: string;
+} & (
+  | { status: "available"; values: T; reason: null }
+  | { status: "unavailable"; values: null; reason: string }
+);
+
+type BilateralMetric = PostureMetric<{
+  left_minus_right_mm: number;
+  tilt_deg: number;
+}>;
+
+export type PostureReport = {
+  schema_version: "pdse.posture.v1";
+  skeleton_id: string;
+  source: Omit<SkeletonSelection, "path">;
+  skeleton_schema: SkeletonFit["schema_version"];
+  model_version: SkeletonRun["version"];
+  floor_calibration_id: string | null;
+  up_depth_camera: Point3 | null;
+  fit_warnings: string[];
+  metrics: {
+    shoulders: BilateralMetric;
+    hips: BilateralMetric;
+    trunk: PostureMetric<{ left_lean_deg: number; forward_lean_deg: number }>;
+    head: PostureMetric<{ forward_offset_mm: number }>;
+  };
+};
 
 export type AnalysisStageId = "masks" | "back_cloud" | "contours" | "reference";
 export type AnalysisStage = {

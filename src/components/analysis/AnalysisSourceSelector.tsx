@@ -1,25 +1,30 @@
 "use client";
 
-import type { Resource } from "@/types/resources";
-import type { AnalysisResources } from "@/lib/analysis/resources";
+import type { ReactNode } from "react";
 import styles from "./analysis.module.css";
 
 export type AnalysisSourceKind = "video" | "photo";
+export type AnalysisMethod = "back" | "posture";
+type Source = { name: string; path: string };
 
 export function AnalysisSourceSelector({
   kind,
   resources,
   selected,
-  matched,
+  method,
+  onMethodChange,
+  children,
   loading,
   disabled = false,
   onKindChange,
   onSelect,
 }: {
   kind: AnalysisSourceKind;
-  resources: Resource[];
-  selected: Resource | null;
-  matched: AnalysisResources;
+  resources: Source[];
+  selected: Source | null;
+  method: AnalysisMethod;
+  onMethodChange: (method: AnalysisMethod) => void;
+  children: ReactNode;
   loading: boolean;
   disabled?: boolean;
   onKindChange: (kind: AnalysisSourceKind) => void;
@@ -33,7 +38,11 @@ export function AnalysisSourceSelector({
       <div className="settings-section-heading">
         <div>
           <h2 id="analysis-source-title">Source resource</h2>
-          <p>Select an RGBD video or a complete RGBD photo folder.</p>
+          <p>
+            {method === "back"
+              ? "Select an RGBD video or a complete RGBD photo folder."
+              : "Select a source and a saved SKEL fit."}
+          </p>
         </div>
       </div>
       <div className="settings-fields input-source-row">
@@ -66,7 +75,7 @@ export function AnalysisSourceSelector({
               </option>
             )}
             {resources.map((resource) => (
-              <option key={resource.id} value={resource.path}>
+              <option key={resource.path} value={resource.path}>
                 {resource.name}
               </option>
             ))}
@@ -75,36 +84,28 @@ export function AnalysisSourceSelector({
       </div>
       <div className={`settings-fields input-source-row ${styles.detail}`}>
         <label className={`field-label ${styles.field}`}>
-          Masks
-          <select aria-label="Masks" disabled value={matched.masks?.id ?? ""}>
-            <option value={matched.masks?.id ?? ""}>
-              {loading
-                ? "Loading resources…"
-                : (matched.masks?.name ?? "No matching masks")}
-            </option>
-          </select>
-        </label>
-        <label className={`field-label ${styles.field}`}>
-          Keypoints JSON
+          Analysis method
           <select
-            aria-label="Keypoints JSON"
-            disabled
-            value={matched.keypoints?.id ?? ""}
+            value={method}
+            disabled={disabled}
+            onChange={(event) =>
+              onMethodChange(event.target.value as AnalysisMethod)
+            }
           >
-            <option value={matched.keypoints?.id ?? ""}>
-              {loading
-                ? "Loading resources…"
-                : (matched.keypoints?.name ?? "No matching keypoints JSON")}
-            </option>
+            <option value="back">Back analysis</option>
+            <option value="posture">Posture analysis</option>
           </select>
         </label>
+        <label className={`field-label ${styles.field}`}>{children}</label>
       </div>
       {!selected && (
         <div className={styles.detail} id="analysis-source-detail">
           <p className="hint" role="status">
             {loading
               ? "Loading RGBD resources…"
-              : "Add a source in Resources or capture one in RGBD recording."}
+              : method === "posture"
+                ? "Save a fit in Skeleton display first."
+                : "Add a source in Resources or capture one in RGBD recording."}
           </p>
         </div>
       )}

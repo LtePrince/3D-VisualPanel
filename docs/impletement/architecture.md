@@ -6,7 +6,7 @@ The blog is a reference for code organization and server-side API forwarding. It
 
 ## Current implementation
 
-The frontend now implements settings, backend resource enumeration, browser-local hiding/references, JSON playback, single-frame SKEL fitting and comparison, file management/deletion, camera calibration, RGBD recording controls, offline photo and MKV upload/inference controls, and a four-stage single-photo surface Analysis workflow with masks, a calibrated back cloud, contours, and an estimated spinal surface line. The PDSE FastAPI boundary implements the corresponding resource and serialized job operations. `/` redirects to `/keypoints-display`. Other routes are `/calibration`, `/recording`, `/offline`, `/skeleton-display`, `/analysis`, `/resources`, and `/settings`.
+The frontend now implements settings, backend resource enumeration, browser-local hiding/references, JSON playback, single-frame SKEL fitting and comparison, file management/deletion, camera calibration, RGBD recording controls, offline photo and MKV upload/inference controls, four-stage photo back-surface analysis and single-frame posture measurements. The PDSE FastAPI boundary implements the corresponding resource and serialized job operations. `/` redirects to `/keypoints-display`. Other routes are `/calibration`, `/recording`, `/offline`, `/skeleton-display`, `/analysis`, `/resources`, and `/settings`.
 
 `KeypointWorkbench` and `SkeletonWorkbench` share file selection and playback through `hooks/useKeypointSources`. Each workbench keeps its own selection and camera. `KeypointSources` handles JSON imports and references for the raw joint inspector. `SkeletonWorkbench` combines the selected capture, RGB preview and saved fits.
 
@@ -14,11 +14,17 @@ The frontend now implements settings, backend resource enumeration, browser-loca
 
 Browser requests follow browser → Next.js `/api/v1/*` → PDSE. `app/api/v1/[...path]/route.ts` exposes GET, HEAD, POST and DELETE through `lib/server/pdse.ts`. The upstream comes exclusively from server-side `PDSE_BACKEND_URL` (default `http://localhost:8000`). The proxy preserves status, query parameters, download/range metadata, JSON and binary bodies, and SSE streams without buffering complete transfers. Client abort/cancellation propagates upstream. It validates the browser Origin against the incoming host before omitting browser Origin, cookies and credentials on the PDSE hop; backend CORS therefore does not depend on the browser's tunnel port. Upstream connection failures return 502. PDSE still owns endpoint validation, resource I/O, task execution and all algorithms. The root redirect is configured in `next.config.ts` before page rendering.
 
-`components/analysis/AnalysisPanel` owns the selected video/photo kind and separate source paths for each kind, initially Photo. `AnalysisSourceSelector` presents valid, visible sources and disabled masks/keypoint name selectors from the existing `useResources` hook. `lib/analysis/resources.ts` matches filename prefixes, selects the newest masks group, and prefers its paired keypoint reference; hidden, invalid or missing resources are excluded. JSON source metadata supports legacy result names. Selection is scoped to the current service/directory and uses the first available source when a selection disappears. The server route remains composition only.
+`components/analysis/AnalysisPanel` owns the method, input type, separate photo/video paths and saved fit selection. `AnalysisSourceSelector` starts in Photo and Back analysis. A new service or directory resets the workspace. The server route only composes the page.
+
+Back analysis uses valid, visible resources from `useResources`. `lib/analysis/resources.ts` matches the source stem and literal `-masks-` and `-keypoints-` prefixes. Source metadata also supports legacy JSON names. The newest masks group determines the paired JSON. If its referenced file is absent, the pair stays incomplete. Without a reference, the read-only field shows the newest matching JSON. Both masks and keypoints are required for submission.
 
 `usePhotoAnalysis` submits single-photo analysis jobs and reloads the latest manifest when the selection, stage or status changes, or on explicit reload. `lib/api/analysis.ts` reads each artifact through its parser in `lib/results/analysis.ts`. The parser validates the fields used for display, including mask dimensions, floor geometry, point arrays, contour profiles and spinal-line diagnostics. An invalid manifest shows a reload action. An invalid artifact shows a retry action inside its stage. Neither failure replaces the page.
 
-`AnalysisWorkflow` expands the current stage as a job advances and restores saved runs collapsed. Expanded stages load their available artifacts on demand, including diagnostics for a rejected spinal surface line. Closing a stage cancels its pending reads. `AnalysisResults` and `AnalysisSurfaceResults` reuse `PointCloudScene` to display backend results in the same floor frame. PDSE owns cropping, quality assessment, floor selection and the full transformed point set.
+`AnalysisWorkflow` expands the current stage as a job advances and restores saved runs collapsed. Expanded stages load their available artifacts on demand, including diagnostics for a rejected spinal surface line. Closing a stage cancels its pending reads. `AnalysisResults` and `AnalysisSurfaceResults` reuse `PointCloudScene` to display backend results in the same floor frame. PDSE owns cropping, quality assessment, floor selection and the full transformed point set. The manifest retains calibration selection and warnings.
+
+Opening Posture analysis or clicking **Refresh files** there calls `listPostureFits`. It reuses `GET /api/v1/skeletons` and validates `input_type` and `source_file` for this view. The selector matches exact source paths and input types, defaulting to the newest fit. Saved fits add missing capture paths without restoring hidden resources.
+
+**Analyze posture** calls `readPosture` with `skeleton_id` and `directory` via `GET /api/v1/analyses/posture`. PDSE measures the saved fit with its embedded floor reference. This read starts no job. `parsePostureReport` checks the `pdse.posture.v1` schema, fit and model identity, keypoint file digest, frame, timestamp, body, floor reference and warnings. Each group requires finite measurements or a reason for unavailability. `useAnalysisRequest` aborts replaced reads and cancels requests on unmount. Changing the fit or method unmounts `PostureWorkflow` and clears the previous report.
 
 The source tree below describes current modules; planned extensions are listed separately and do not require placeholder implementations. Large results remain in workbench memory. Hidden IDs and referenced paths are stored only in browser local storage, keyed by service URL and resource directory. The backend stores files and diagnostic job logs, but no hidden/reference metadata.
 
@@ -42,7 +48,7 @@ src/
 │   └── settings/page.tsx
 ├── components/
 │   ├── layout/                     # AppShell and shared PageHeading
-│   ├── analysis/                   # Keypoint and SKEL workbenches, photo analysis
+│   ├── analysis/                   # Keypoint, SKEL, back and posture views
 │   ├── calibration/                # IMU/floor controls and PointCloudScene
 │   ├── viewer/scene/               # Skeleton canvas and view controls
 │   ├── viewer/details/             # Keypoint inspector and SKEL fit quality
@@ -62,6 +68,7 @@ src/
 │   ├── useJobs.ts                  # Task snapshots and shared SSE
 │   ├── useCalibration.ts           # Camera ownership and live calibration SSE
 │   ├── useFloorReferences.ts       # Accepted reference discovery
+│   ├── useAnalysisRequest.ts       # Cancellable fit-list and posture reads
 │   └── usePhotoAnalysis.ts         # Saved runs, job changes and lazy artifacts
 ├── contexts/SettingsContext.tsx
 ├── types/
@@ -69,7 +76,7 @@ src/
 │   ├── results.ts                  # Parsed recordings and optional file digest
 │   ├── resources.ts                # Resource/job responses
 │   ├── calibration.ts              # IMU, planes, saved references and live states
-│   └── analysis.ts                 # Four-stage v2 manifests and geometry artifacts
+│   └── analysis.ts                 # Back-analysis artifacts and posture reports
 └── lib/
     ├── config.ts                   # Defaults and settings validation
     ├── server/pdse.ts              # Server-owned upstream and streaming proxy
@@ -81,12 +88,12 @@ src/
     │   ├── preview.ts              # Preview URLs and JPEG requests
     │   ├── job-events.ts           # Shared general job EventSource
     │   ├── calibration.ts          # Calibration parsing
-    │   ├── analysis.ts             # Analysis jobs, manifests and artifacts
+    │   ├── analysis.ts             # Back-analysis jobs and artifacts, posture reads
     │   ├── folder-upload.ts        # Stored ZIP packing
     │   ├── photo-upload.ts         # Complete photo-folder transfer
     │   └── masks-upload.ts         # Indexed masks-folder transfer
     ├── analysis/resources.ts       # Source/masks/keypoints matching
-    ├── results/analysis.ts         # v2 manifest and preview validation
+    ├── results/analysis.ts         # Back-analysis and posture validation
     ├── results/skeleton.ts         # Capture identity, RGB matching and fit validation
     ├── results/skel-obj.ts         # Indexed PDSE triangles
     ├── results/skel-obj.worker.ts  # Transferable mesh arrays
@@ -121,9 +128,9 @@ Dependencies flow from pages to components/hooks, then to supporting `lib` funct
 
 Local keypoint inspection follows file selection → `parseRecording` → validated results → selected capture → skeleton drawing/picking and joint details. It provides neither original-image playback nor general metric panels. The current parser explicitly handles the shared K4ABT/PDSE JSON fields; split format-specific adapters out when their schemas diverge; absent confidence remains unknown rather than becoming high confidence. Imports containing only 3D results cannot provide original RGB/depth pixels or a 2D overlay without matching image data and required calibration.
 
-Service-backed analysis follows input submission → task/session lifecycle → validated results → the same presentation path. The optional PDSE FastAPI service exposes resources and serialized recording, photography, inference, calibration, analysis and skeleton fitting jobs. It invokes the validated CLI for inference and the shared Orbbec capture worker in separate processes. Query jobs once on entry/completion, use POST results for start/stop, and receive progress through SSE. Live pose-analysis streaming is not implemented.
+Back analysis uses a job. Posture analysis reads a report on demand. The optional PDSE FastAPI service exposes resources and serialized recording, photography, inference, calibration, analysis and skeleton fitting jobs. It invokes the validated CLI for inference and the shared Orbbec capture worker in separate processes. Query jobs once on entry/completion, use POST results for start/stop, and receive progress through SSE. Live pose-analysis streaming is not implemented.
 
-The selected capture drives each viewer's scene and timeline. Keypoints display also updates the joint inspector. Skeleton display updates the RGB preview and fit selection. Photo Analysis uses its frozen photo/frame/body association and persisted stage manifest. Calibration uses its own camera-session snapshots. Retain timestamp units at transport boundaries and convert explicitly for browser playback. Clear or isolate old data when changing sources.
+The selected capture drives each viewer's scene and timeline. Keypoints display also updates the joint inspector. Skeleton display updates the RGB preview and fit selection. Back analysis uses its saved photo, frame, body and stage manifest. Posture analysis follows the selected SKEL fit. Calibration uses its own camera-session snapshots. Retain timestamp units at transport boundaries and convert explicitly for browser playback. Clear or isolate old data when changing sources.
 
 ## Single-frame SKEL fitting
 
@@ -153,13 +160,13 @@ Only the v3 `HEAD` → `head` residual can include `head_alignment`. Its errors 
 
 Keep route/layout composition on the server by default. File input, playback, interactive charts, and 3D rendering use focused client components. Initialize browser-only renderers on the client and dispose their resources on unmount. The current orthographic canvas renderer lives in `components/viewer/scene`. Skeleton projection retains a fixed camera-origin reference and millimeter scale without fitting loaded result bounds. The workbench owns observation-view state so file/mode switches and renderer remounts preserve camera controls. With an embedded accepted floor reference or a latest-reference fallback, drawing, picking and keypoint inspection share the same floor-aligned rotation. `SkeletonScene` and `SkeletonFitScene` share the grid, camera origin, axes and drawing primitives in `lib/visualization/scene-canvas.ts`. For front, side and back views, `fitViewPreset` derives the heading from the fitted hip and shoulder pairs while preserving tilt. A loaded fit uses its embedded floor reference, falling back to the latest accepted one when absent. The camera origin remains fixed and the grid is centered at rotated p at Y=d for a unit normal. Without a reference, the viewer uses original camera coordinates and the explicitly uncalibrated `Y=1200 mm` reference grid. Point-cloud viewers have their own fit and preset behavior around the selected display frame.
 
-Skeleton topology and joint ordering come from result metadata. Current types cover keypoint results, single-frame SKEL fits, floor references and surface-analysis artifacts. Generic extended-skeleton types/layers remain planned; a depth-derived surface line is not an internal skeletal estimate. Coordinates retain their original frame, units, and scale status; any display transform is explicit. Infer neither skeleton connectivity nor projection/calibration from joint positions alone.
+Skeleton topology and joint ordering come from result metadata. Current types cover keypoint results, single-frame SKEL fits, floor references, surface-analysis artifacts and posture reports. Generic extended-skeleton types/layers remain planned; a depth-derived surface line is not an internal skeletal estimate. Coordinates retain their original frame, units, and scale status; any display transform is explicit. Infer neither skeleton connectivity nor projection/calibration from joint positions alone.
 
-3D-PDSE owns inference, SKEL fitting and quality calculations. Future trajectory and angle calculations also belong to PDSE. The frontend owns observation, interaction, synchronization, and presentation. It may calculate playback positions and display projections, but must not manufacture research or clinical metrics.
+3D-PDSE owns inference, SKEL fitting, quality calculations and standing posture measurements. Future trajectory calculations also belong to PDSE. The frontend owns observation, interaction, synchronization, and presentation. It may calculate playback positions and display projections, but must not manufacture research or clinical metrics.
 
 ## Incremental implementation
 
-The feature document defines current scope: photo/MKV inference controls, recording/photography and RGB preview, keypoint playback/static inspection, single-frame SKEL, floor calibration, four-stage photo surface analysis, resources, and settings. Existing calibration and job SSE are live transport for these operations, not real-time human pose analysis. Pure RGB inference, matched image/keypoint overlays, video surface fusion, general trajectory metrics, and multi-frame fitting remain planned. Add them only with supported backend contracts, preserving backend ownership of algorithms.
+The feature document defines current scope: photo/MKV inference controls, recording/photography and RGB preview, keypoint playback/static inspection, single-frame SKEL, floor calibration, four-stage photo surface analysis, single-frame posture measurements, resources, and settings. Existing calibration and job SSE are live transport for these operations, not real-time human pose analysis. Pure RGB inference, matched image/keypoint overlays, video surface fusion, general trajectory metrics, and multi-frame fitting remain planned. Add them only with supported backend contracts, preserving backend ownership of algorithms.
 
 ## Current viewer behavior
 

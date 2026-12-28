@@ -2,7 +2,7 @@
 
 ## 1. Purpose and Goals
 
-3D-VisualPanel is the visualization frontend for 3D-PDSE. It supports RGBD acquisition, keypoint inspection, single-frame SKEL fitting, floor calibration and back-surface research.
+3D-VisualPanel is the visualization frontend for 3D-PDSE. It supports RGBD acquisition, keypoint inspection, single-frame SKEL fitting, floor calibration, back-surface analysis and standing posture measurements.
 
 This document defines current features and future interaction goals. Synchronized camera/keypoint overlays, real-time human analysis, and trajectory/metric dashboards remain planned. The [Chinese version](features_zh.md) is maintained alongside this document.
 
@@ -16,16 +16,17 @@ This document defines current features and future interaction goals. Synchronize
 - Upload or select RGBD videos/photos, invoke CPU/CUDA offline inference, inspect processed captures and separate mask output, and cancel inference.
 - Start/stop a calibration session, display IMU/depth points, request a stationary floor estimate, and inspect/download accepted backend results.
 - Analyze one inferred RGBD photo through Masks, Calibrated back point cloud, Surface contours, and Estimated spinal surface line stages, including rejection diagnostics and saved-run reopening.
+- Inspect shoulder, hip, trunk and head measurements from a saved SKEL fit of a photo or video frame.
 - Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations, saved SKEL fits and surface analyses appear in their own views.
 - Keep hidden entries and references in browser storage. PDSE stores no corresponding registry and performs actual resource I/O and deletion.
 
-Pure RGB inference, continuous RGB/depth playback, calibrated 2D overlays, real-time human analysis, video surface analysis and fusion, multi-frame body shape estimation and general posture, trajectory and asymmetry metrics remain planned.
+Pure RGB inference, continuous RGB/depth playback, calibrated 2D overlays, real-time human analysis, video surface analysis and fusion, multi-frame body shape estimation, posture classification and trajectory metrics remain planned.
 
 ## 2. User Workflow
 
 The sidebar lists **Calibration**, **RGBD recording**, **RGBD inference**, **Keypoints display**, **Skeleton display**, **Analysis**, **Resources** and **Settings** in that order. `/` redirects to `/keypoints-display`.
 
-Choose a resource directory and calibrate the fixed camera if needed. Capture or upload RGBD data, run offline inference and inspect the keypoints and masks. From there, fit a skeleton to one frame or analyze the back surface of a single rear-view photo. Opening a local keypoint JSON requires no backend. Selecting an input does not start a task.
+Choose a resource directory and calibrate the fixed camera if needed. Capture or upload RGBD data, run offline inference and inspect the keypoints and masks. Fit a standing frame for posture measurements or analyze the back surface of a single rear-view photo. Opening a local keypoint JSON requires no backend. Selecting an input does not start a task.
 
 The following end-to-end workflow remains a goal for future RGB and real-time extensions:
 
@@ -114,11 +115,13 @@ The following requirements cover current 3D inspection and planned 2D, body-segm
 - Support visibility controls for backend-provided extended joints, pelvic orientation, trunk axes, spinal reference lines, and related structures.
 - Skeleton definitions, left/right semantics, and connections follow system output conventions rather than frontend guesses.
 
-## 6. Surface Analysis and Planned Pose Metrics
+## 6. Back and Posture Analysis
+
+**Analysis** defaults to **Photo** and **Back analysis**. The first row selects input type and source. The second selects **Analysis method** and shows either **Keypoints JSON** or **SKEL fit**. Photo and Video remember separate sources. Selection and **Refresh files** never start analysis.
 
 ### 6.1 Current Photo Surface Workflow
 
-Analysis is a core research workflow. Its source card selects an existing RGBD video or complete photo folder, initially Photo, through the shared resource list. It respects hiding/references, excludes invalid resources, and remembers each type's selection. Disabled gray selectors show matched masks/keypoint filenames. Matching prefers the newest masks group and its paired JSON; unavailable pairs stay unmatched. Refresh and source selection do not start inference or analysis. **Analyze video** remains disabled.
+**Back analysis** uses a complete RGBD photo folder. The read-only **Keypoints JSON** field reflects automatic matching of the newest valid, visible masks group and its paired JSON. The workflow identifies missing masks or keypoints. Both are required. **Analyze video** remains disabled for this method.
 
 **Analyze photo** starts four sequential backend stages:
 
@@ -131,15 +134,20 @@ Analysis is a core research workflow. Its source card selects an existing RGBD v
 
 Panels start collapsed, open on stage entry, and allow manual folding. Cancel analysis uses the shared task controls. Earlier completed results remain accessible after later rejection/failure/cancellation. Saved four-stage v2 manifests reopen after service restart; old two-stage records are unsupported. Stage artifacts load on expansion, and input controls lock during the selected analysis.
 
-PDSE validates the complete photo, matched masks/keypoints, original frame/timestamp, camera-calibration identity, reliable torso joints, back-facing pose, and one unambiguous person. It freezes the keypoints' embedded floor reference, or a labelled latest-reference fallback, and generates the geometry and line estimate. The frontend only presents these results; it does not fit or complete the measured surface.
+PDSE validates the photo, masks and keypoints, frame and timestamp, camera calibration, reliable torso joints and one clearly tracked person facing away from the camera. It uses the floor reference embedded in the keypoints or the latest accepted reference at analysis time. The saved manifest retains the calibration source and warnings. The workflow shows stage status, errors and available results.
 
-The surface line estimates visible depth structure rather than vertebral anatomy. Show clothing, occlusion, pose-match, coverage, and interpolation limitations. Insufficient evidence yields explicit rejection with no center-line fallback. Video frame selection/fusion, asymmetry, and anatomical accuracy validation remain future work.
+Clothing and occlusion affect the visible surface. The estimated line cannot establish vertebral anatomy. Insufficient evidence yields explicit rejection with no center-line fallback. Video surface fusion and anatomical accuracy validation remain future work.
 
-### 6.2 Planned Posture and Motion Metrics
+### 6.2 Standing Posture
 
-- Show posture or action states, joint angles, body-alignment metrics, and available bending metrics.
+**Posture analysis** lists completed SKEL fits matching the selected photo or video by input type and exact source path, newest first. A complete fit keeps its source selectable even when the original capture is offline. Hidden resources stay hidden. **SKEL fit** identifies the frame, body, gender template, version and fit ID suffix. Select a standing frame and click **Analyze posture**. A missing fit disables the action.
+
+PDSE measures one frame from the saved fit using only its embedded floor calibration. **Shoulders** and **Hips** each show left-minus-right height (mm) and tilt (°). **Trunk** shows lateral and forward lean (°). **Head** shows forward offset from the shoulder midpoint (mm) and requires a constrained, aligned head centre. Positive means left higher, leftward or forward from the person's perspective. The report counts available groups out of four and explains each unavailable group. Expand **Fit warnings** to review any warnings from the fit. Changing the fit or method clears the report.
+
+### 6.3 Planned Classification and Motion Metrics
+
+- Show posture and action classifications, joint angles and additional bending metrics.
 - Each metric shows its name, value, units, and validity, with access to its definition, reference plane, and applicability.
-- Explain why unavailable metrics cannot be computed, such as missing keypoints, unsuitable posture, or invalid depth.
 - Highlight relevant body segments together with metrics to clarify what is being measured.
 - Support keypoint trajectories, time-varying metric curves, and selection of analysis intervals.
 - Show backend-provided interval statistics such as the proportion of valid data and maximum range of motion.
@@ -200,7 +208,8 @@ The current workflows meet the following functional scope:
 - Video recording and interval photography share RGB preview and expose correct stop/save behavior, photo counts, stale-frame cleanup, and task errors.
 - Photo/MKV inference separates transfer progress from processed captures, exposes CPU/CUDA choices and cancellation, and refreshes resources after completion.
 - Calibration shows actual timestamped IMU/depth updates, collection/fitting/rejection/acceptance, units and original n/p/d, and releases its session on stop/navigation. Stream loss removes live data.
-- Photo Analysis validates resource prerequisites through PDSE, shows all four stages and cancellation, preserves completed artifacts and rejection diagnostics, and reopens persisted v2 results. Video analysis stays disabled.
+- Back analysis checks photo inputs through PDSE, shows all four stages and cancellation, preserves completed artifacts and rejection diagnostics, and reopens persisted v2 results.
+- Posture analysis accepts a saved photo or recording fit, preserves the source frame and body, and distinguishes unavailable groups from zero measurements.
 - General tasks use shared SSE and action/completion snapshots; live calibration uses a separate scoped stream. No fixed idle job polling is introduced.
 - Automated checks cover parsers, display geometry, mocked browser/API behavior, and resource-transfer contracts.
 

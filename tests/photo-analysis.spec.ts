@@ -6,6 +6,8 @@ import type {
   CloudPreview,
   ContoursPreview,
   HeightContours,
+  PostureFit,
+  PostureReport,
   SpinalReference,
 } from "../src/types/analysis";
 import type { Job, Resource } from "../src/types/resources";
@@ -237,7 +239,10 @@ async function setup(page: Page) {
         ...floorReference,
         selection: "embedded_in_keypoints",
       },
-      warnings: [],
+      warnings: [
+        "Floor alignment assumes the photo camera pose matches the saved calibration.",
+        "The visible back candidate may include clothing.",
+      ],
       error:
         status === "failed"
           ? stage === "reference"
@@ -375,6 +380,142 @@ async function setup(page: Page) {
   return { state, advance, push };
 }
 
+async function expectCompletedWorkflow(page: Page) {
+  const workflow = page.getByRole("region", { name: "Analysis workflow" });
+  await expect(
+    workflow.getByRole("status").filter({ hasText: /^completed$/ }),
+  ).toBeVisible();
+  await expect(workflow.getByRole("button", { name: /completed/ })).toHaveCount(
+    4,
+  );
+  await expect(workflow).not.toContainText(
+    /Use a back-facing RGBD photo|Floor reference:|Floor alignment assumes|visible back candidate|Photo analysis complete/,
+  );
+}
+
+const savedFit: PostureFit = {
+  id: "photo-90",
+  input_type: "rgbd_photo",
+  source_file: photo.path,
+  keypoints_file: keypoints.path,
+  keypoints_sha256: "a".repeat(64),
+  modified: 200,
+  frame_id: 90,
+  body_id: 7,
+  timestamp_usec: 123456,
+  version: "1.1.1",
+  gender: "male",
+  constraint_count: 12,
+  termination_reason: "iteration_limit",
+  weighted_rmse_mm: 14,
+};
+
+function postureReport(fit: PostureFit): PostureReport {
+  const { keypoints_sha256, frame_id, body_id, timestamp_usec } = fit;
+  return {
+    schema_version: "pdse.posture.v1",
+    skeleton_id: fit.id,
+    source: { keypoints_sha256, frame_id, body_id, timestamp_usec },
+    skeleton_schema: "pdse.skeleton.v2",
+    model_version: fit.version,
+    floor_calibration_id: "floor",
+    up_depth_camera: [0, -1, 0],
+    fit_warnings: ["pose_iteration_limit"],
+    metrics: {
+      shoulders: {
+        status: "available",
+        joints: ["humerus_l", "humerus_r"],
+        values: { left_minus_right_mm: 3.59, tilt_deg: 0.68 },
+        reason: null,
+      },
+      hips: {
+        status: "available",
+        joints: ["femur_l", "femur_r"],
+        values: { left_minus_right_mm: -5.69, tilt_deg: -1.99 },
+        reason: null,
+      },
+      trunk: {
+        status: "available",
+        joints: ["femur_l", "femur_r", "humerus_l", "humerus_r"],
+        values: { left_lean_deg: 0, forward_lean_deg: -8.01 },
+        reason: null,
+      },
+      head: {
+        status: "unavailable",
+        joints: ["head"],
+        joint: "head",
+        values: null,
+        reason: "unconstrained_joint",
+      },
+    },
+  };
+}
+
+test("posture uses a selected saved fit without masks and clears stale measurements", async ({
+  page,
+}) => {
+  const { state } = await setup(page);
+  const other = resource("photo", "other");
+  state.items = [photo, other];
+  const video: PostureFit = {
+    ...savedFit,
+    id: "movie",
+    input_type: "rgbd_recording",
+    source_file: root + "videos/walk.mkv",
+  };
+  const second = { ...savedFit, id: "photo-92", frame_id: 92 };
+  const fits = [video, savedFit, second];
+  const requests: string[] = [];
+  await page.route("**/api/v1/skeletons?*", (route) =>
+    route.fulfill({ json: { items: fits } }),
+  );
+  await page.route("**/api/v1/analyses/posture?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const id = params.get("skeleton_id")!;
+    requests.push(id);
+    const report = postureReport(fits.find((fit) => fit.id === id)!);
+    if (id === video.id) report.source.frame_id++;
+    return route.fulfill({ json: report });
+  });
+  await page.goto("/analysis");
+  const method = page.getByLabel("Analysis method");
+  await method.selectOption("posture");
+  const fit = page.getByLabel("SKEL fit", { exact: true });
+  await expect(fit.locator("option")).toHaveCount(2);
+  await fit.selectOption(second.id);
+  const analyze = page.getByRole("button", { name: "Analyze posture" });
+  await expect(page.getByRole("button", { name: /1\. Masks/ })).toHaveCount(0);
+  expect(requests).toEqual([]);
+  await analyze.click();
+  const report = page.getByRole("group", { name: "Posture measurements" });
+  await expect(report).toContainText("+3.59 mm");
+  await expect(report).toContainText("-1.99°");
+  await expect(report).toContainText("No reliable joint constraint");
+  await expect(
+    page.getByRole("status").filter({ hasText: "completed · 3 / 4 groups" }),
+  ).toBeVisible();
+  expect(requests).toEqual([second.id]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.getByLabel("RGBD photo").selectOption(other.path);
+  await expect(report).toHaveCount(0);
+  await expect(analyze).toBeDisabled();
+  await page.getByLabel("Input type").selectOption("video");
+  await expect(fit).toHaveValue(video.id);
+  await analyze.click();
+  await expect(
+    page.getByRole("region", { name: "Analysis workflow" }).getByRole("alert"),
+  ).toContainText("does not match");
+  await expect(report).toHaveCount(0);
+  await method.selectOption("back");
+  await page.getByLabel("Input type").selectOption("photo");
+  await expect(page.getByLabel("RGBD photo")).toHaveValue(other.path);
+  await expect(page.getByLabel("Keypoints JSON")).toBeDisabled();
+  expect(state.posts).toEqual([]);
+});
+
 test("analysis previews reject invalid nested render data", () => {
   expect(() =>
     analysisParsers["mask-preview.json"]({
@@ -416,7 +557,7 @@ test("malformed cloud data stays in its stage and can be retried", async ({
   advance("completed", "reference");
   state.cloud = {};
   await page.goto("/analysis");
-  await expect(page.getByText(/Photo analysis complete/)).toBeVisible();
+  await expectCompletedWorkflow(page);
   await page
     .getByRole("button", { name: /Calibrated back point cloud/ })
     .click();
@@ -438,7 +579,7 @@ test("an incomplete saved manifest can be reloaded", async ({ page }) => {
   await expect(page.getByText("Invalid analysis manifest.")).toBeVisible();
   state.manifest!.warnings = [];
   await page.getByRole("button", { name: "Reload saved workflow" }).click();
-  await expect(page.getByText(/Photo analysis complete/)).toBeVisible();
+  await expectCompletedWorkflow(page);
 });
 
 test("photo workflow shows staged results, keeps manual folds, and restores saved data without polling", async ({
@@ -447,8 +588,14 @@ test("photo workflow shows staged results, keeps manual folds, and restores save
   const mock = await setup(page);
   await page.goto("/analysis");
   await expect(page.getByLabel("Input type")).toHaveValue("photo");
-  await expect(page.getByLabel("Masks", { exact: true })).toBeDisabled();
-  await expect(page.getByLabel("Masks", { exact: true })).toHaveCSS(
+  const method = page.getByLabel("Analysis method");
+  await expect(method).toHaveValue("back");
+  await expect(method.locator("option")).toHaveText([
+    "Back analysis",
+    "Posture analysis",
+  ]);
+  await expect(page.getByRole("combobox", { name: "Masks" })).toHaveCount(0);
+  await expect(page.getByLabel("Keypoints JSON")).toHaveCSS(
     "color",
     "rgb(148, 164, 178)",
   );
@@ -473,6 +620,7 @@ test("photo workflow shows staged results, keeps manual folds, and restores save
     .click();
   await expect(maskStage).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByLabel("Input type")).toBeDisabled();
+  await expect(method).toBeDisabled();
   mock.advance("running", "back_cloud");
   await mock.push();
   await expect(cloudStage).toHaveAttribute("aria-expanded", "true");
@@ -589,9 +737,7 @@ test("photo workflow shows staged results, keeps manual folds, and restores save
     fullPage: true,
   });
   await page.reload();
-  await expect(
-    page.getByText("Photo analysis complete.", { exact: false }),
-  ).toBeVisible();
+  await expectCompletedWorkflow(page);
   await expect(cloudStage).toHaveAttribute("aria-expanded", "false");
   await cloudStage.click();
   await expect(
@@ -628,9 +774,7 @@ test("photo workflow cancellation preserves masks and unavailable inputs never s
   await expect(
     page.getByRole("button", { name: "Analyze photo", exact: true }),
   ).toBeDisabled();
-  await expect(page.getByLabel("Masks", { exact: true })).toContainText(
-    "No matching masks",
-  );
+  await expect(page.getByText(/No matching masks/)).toBeVisible();
   expect(mock.state.posts).toHaveLength(1);
   const heading = page.getByRole("heading", {
     name: "Analysis workflow",

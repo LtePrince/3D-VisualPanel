@@ -1,6 +1,6 @@
 # 3D-VisualPanel
 
-A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL inspection, RGBD acquisition, offline inference, and resource management.
+A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL inspection, back and posture analysis, RGBD acquisition, offline inference, and resource management.
 
 ## Pages
 
@@ -8,7 +8,7 @@ A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL 
 | --- | --- |
 | `/keypoints-display` | Play recorded keypoints or inspect a single photo, joint confidence and calibration |
 | `/skeleton-display` | Fit one SKEL pose, compare saved wireframes and check the matching RGB photo or paused frame |
-| `/analysis` | Select an inferred RGBD photo and inspect masks, a calibrated back cloud, contours, and an estimated spinal surface line |
+| `/analysis` | Inspect the back surface from an RGBD photo or measure standing posture from a saved SKEL fit |
 | `/calibration` | Inspect live IMU and 3D depth points, calibrate a horizontal floor, and download n/p/d with millimetre units |
 | `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
 | `/offline` | Choose and upload a photo folder or MKV, select Photo/Video, and submit CPU/CUDA inference |
@@ -49,17 +49,25 @@ For `pdse.skeleton.v2`, PDSE uses available segment lengths to estimate ten body
 
 **Export fit JSON** becomes available when a fit loads and downloads its saved manifest. **PNG** captures the 3D view. PDSE keeps both OBJ files alongside the manifest in `skeletons/<id>/` under the selected resource directory.
 
-## Photo back-surface analysis
+## Analysis
 
-**Analysis** appears immediately after **Skeleton display** in navigation. Its source card selects **Video** or **Photo** and lists valid, visible resources from the configured PDSE directory, including browser-local references. The first available resource is selected by default; each input type remembers its explicit selection while switching. The second row shows matched **Masks** and **Keypoints JSON** names in disabled, gray select boxes, without full paths. **Refresh files** reloads discovery; missing or hidden selections fall back to the first available source, or clear when none remain. Changing the service or resource directory resets the selection.
+Choose **Photo** or **Video**, a source, and an **Analysis method**. The page starts in **Photo → Back analysis** and remembers each input type's source. **Refresh files** updates the list without starting analysis. After updating an older backend, restart `pdse serve` to enable posture analysis. No Docker rebuild is needed.
 
-Matching uses the original video filename stem or complete photo folder name followed by `-masks-` / `-keypoints-`. The newest valid, visible masks group is selected; its index's keypoint reference takes priority so repeated runs remain paired. If that referenced JSON is unavailable, the box shows no match instead of selecting another run. Without masks, the newest matching JSON is shown. Existing JSON source metadata also supports legacy names. Selection alone does not upload files or submit jobs.
+### Standing posture analysis
 
-**Photo** is the initial input type. For a complete back-facing RGBD photo with matching inference results, **Analyze photo** submits an independent backend workflow. It verifies one tracked person, original frame/timestamp and camera-calibration association, then extracts a torso candidate and applies the saved floor reference. Video selection remains available but video analysis, frame selection and fusion are planned. Existing inference/keypoint/mask resources are reused without modification or another model run.
+1. Choose **Posture analysis**. Even if the original photo or video is offline, you can select its source name when a complete saved fit exists. Hidden resources stay hidden.
+2. Choose a standing frame in **SKEL fit** by frame, body, template, version and fit ID suffix. The newest matching fit appears first. If none matches, save a fit in **Skeleton display** and refresh.
+3. Click **Analyze posture**. PDSE reads the saved fit without running inference or fitting again. The report covers one person in one frame.
+
+**Shoulders** and **Hips** show left-minus-right height (mm) and tilt (°). **Trunk** shows lateral and forward lean (°). **Head** shows forward offset from the shoulder midpoint (mm). Positive values mean left higher, leftward or forward from the person's perspective. All groups require the fit's embedded floor calibration. Head offset also requires a corrected head constraint. Each unavailable group shows a reason. Expand **Fit warnings** when present to check the original fit. See [measurement details](../3D-PDSE/README.md#standing-posture-measurements).
+
+### Photo back-surface analysis
+
+For **Back analysis**, choose a complete RGBD photo of one person facing away from the camera. The read-only **Keypoints JSON** field shows the file paired with the newest valid, visible masks group. Without masks, the newest matching JSON may still appear. Run photo inference if either file is missing. **Analyze photo** reuses both results, verifies their frame, timestamp and camera calibration, then extracts and aligns the back surface. **Analyze video** remains disabled for this method.
 
 The four workflow panels start collapsed. Opening an unprocessed stage shows **Not loaded**. Stage entry opens the current panel and collapses the others; manual folding remains available. **Masks** displays compact original-RGB and depth-aligned person-mask previews side by side. **Calibrated back point cloud** shows green candidate points and gray remaining person points, **Back only**, **Show floor**, camera controls, n/p/d and quality, and a full-cloud JSON download. The preview shares the `+Y=-n` rotation and retains the camera origin. **Surface contours** displays backend height/depth polylines, a selectable horizontal depth profile, and torso-coordinate plots. **Estimated spinal surface line** displays supported path segments, optional curvature/depth candidates, observed/interpolated counts, coverage, and download. Rejected evidence keeps diagnostics with no substitute center line. Preview sampling does not change full backend geometry or exported artifacts.
 
-Floor references prefer the snapshot embedded in keypoints, otherwise the latest accepted reference is frozen with an explicit fallback notice. The source camera pose must match; clothing and occlusion affect the visible surface. The line is a surface-evidence estimate, not internal vertebral anatomy; independent accuracy has not been established. Results and input/calibration references are saved under backend `outputs/analyses`. Completed stages remain readable after failure/cancellation or a backend restart; saved four-stage v2 runs reopen collapsed, while old two-stage records are unsupported. Progress uses shared job SSE and action-triggered snapshots, without idle polling. **Cancel analysis** uses the existing serialized task controls. Rebuild backend target `pdse_k4a` for the offline projection entry and restart PDSE in the normal Microsoft SDK environment; do not launch the service through `orbbec-exec`. See [backend instructions](../3D-PDSE/README.md#photo-back-surface-analysis).
+PDSE saves the floor reference embedded in keypoints or, if absent, the latest accepted reference at analysis time. The source camera pose must match. Clothing and occlusion affect the visible surface, and the estimated line cannot establish vertebral anatomy. PDSE saves results and input references under `outputs/analyses`. Completed stages remain readable after failure, cancellation or a backend restart. Saved four-stage v2 runs reopen collapsed. Old two-stage records are unsupported. Progress uses shared job events and **Cancel analysis** uses the existing task controls. For initial setup see the [backend instructions](../3D-PDSE/README.md#photo-back-surface-analysis).
 
 ## Run
 
