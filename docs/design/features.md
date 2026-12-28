@@ -142,7 +142,9 @@ Clothing and occlusion affect the visible surface. The estimated line cannot est
 
 **Posture analysis** lists completed SKEL fits matching the selected photo or video by input type and exact source path, newest first. A complete fit keeps its source selectable even when the original capture is offline. Hidden resources stay hidden. **SKEL fit** identifies the frame, body, gender template, version and fit ID suffix. Select a standing frame and click **Analyze posture**. A missing fit disables the action.
 
-PDSE measures one frame from the saved fit using only its embedded floor calibration. **Shoulders** and **Hips** each show left-minus-right height (mm) and tilt (°). **Trunk** shows lateral and forward lean (°). **Head** shows forward offset from the shoulder midpoint (mm) and requires a constrained, aligned head centre. Positive means left higher, leftward or forward from the person's perspective. The report counts available groups out of four and explains each unavailable group. Expand **Fit warnings** to review any warnings from the fit. Changing the fit or method clears the report.
+Selecting **Posture analysis** immediately shows all seven measurement rows in four groups. Missing values display `-` and measured zeros remain numeric. Changing the fit resets the values to `-`.
+
+PDSE measures one frame from the saved fit using only its embedded floor calibration. **Shoulders** and **Hips** each show left-minus-right height (mm) and tilt (°). **Trunk** shows lateral and forward lean (°). **Head** shows forward offset from the shoulder midpoint (mm) and requires a constrained, aligned head centre. Positive means left higher, leftward or forward from the person's perspective. Once analysis completes, the report counts available groups out of four and explains each unavailable group. Expand **Fit warnings** to review any warnings from the fit. Changing the method clears the report.
 
 ### 6.3 Planned Classification and Motion Metrics
 

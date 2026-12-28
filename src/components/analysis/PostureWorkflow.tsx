@@ -3,7 +3,11 @@
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAnalysisRequest } from "@/hooks/useAnalysisRequest";
 import { readPosture } from "@/lib/api/analysis";
-import type { PostureFit, PostureReport } from "@/types/analysis";
+import type {
+  PostureFit,
+  PostureMetric,
+  PostureReport,
+} from "@/types/analysis";
 import styles from "./analysis.module.css";
 
 const reasons: Record<string, string> = {
@@ -27,72 +31,88 @@ const height = [
   ["tilt_deg", "Tilt", "°", "Left higher", "Right higher"],
 ] as const;
 
-function Measurements({ report }: { report: PostureReport }) {
-  const { shoulders, hips, trunk, head } = report.metrics;
-  const groups = [
-    ["Shoulders", shoulders, height],
-    ["Hips", hips, height],
+const measurementGroups = [
+  ["shoulders", "Shoulders", height],
+  ["hips", "Hips", height],
+  [
+    "trunk",
+    "Trunk",
     [
-      "Trunk",
-      trunk,
+      ["left_lean_deg", "Lateral lean", "°", "Left", "Right"],
+      ["forward_lean_deg", "Forward lean", "°", "Forward", "Backward"],
+    ],
+  ],
+  [
+    "head",
+    "Head",
+    [
       [
-        ["left_lean_deg", "Lateral lean", "°", "Left", "Right"],
-        ["forward_lean_deg", "Forward lean", "°", "Forward", "Backward"],
+        "forward_offset_mm",
+        "Offset from shoulders",
+        "mm",
+        "Forward",
+        "Backward",
       ],
     ],
-    [
-      "Head",
-      head,
-      [
-        [
-          "forward_offset_mm",
-          "Offset from shoulders",
-          "mm",
-          "Forward",
-          "Backward",
-        ],
-      ],
-    ],
-  ] as const;
+  ],
+] as const;
+
+function renderValue(
+  value: number | undefined,
+  unit: string,
+  positive: string,
+  negative: string,
+) {
+  if (value === undefined) return <strong>-</strong>;
+  const rounded = Number(value.toFixed(2));
+  return (
+    <>
+      <span>{rounded > 0 ? positive : rounded < 0 ? negative : ""}</span>
+      <strong>
+        {rounded > 0 ? "+" : ""}
+        {rounded.toFixed(2)}
+        {unit === "mm" ? " mm" : "°"}
+      </strong>
+    </>
+  );
+}
+
+function Measurements({ metrics }: { metrics?: PostureReport["metrics"] }) {
   return (
     <div
       className={styles.measurements}
       aria-label="Posture measurements"
       role="group"
     >
-      {groups.map(([label, metric, rows]) => (
-        <section key={label}>
-          <h3>{label}</h3>
-          {metric.status === "unavailable" ? (
-            <p className="hint">
-              {reasons[metric.reason] ?? metric.reason.replaceAll("_", " ")}
-              {metric.joint && ` (${metric.joint})`}
-            </p>
-          ) : (
+      {measurementGroups.map(([group, label, rows]) => {
+        const metric: PostureMetric | undefined = metrics?.[group];
+        return (
+          <section key={group}>
+            <h3>{label}</h3>
             <dl>
-              {rows.map(([key, name, unit, positive, negative]) => {
-                const values: Record<string, number> = metric.values;
-                const rounded = Number(values[key].toFixed(2));
-                return (
-                  <div key={key}>
-                    <dt>{name}</dt>
-                    <dd>
-                      <span>
-                        {rounded > 0 ? positive : rounded < 0 ? negative : ""}
-                      </span>
-                      <strong>
-                        {rounded > 0 ? "+" : ""}
-                        {rounded.toFixed(2)}
-                        {unit === "mm" ? " mm" : "°"}
-                      </strong>
-                    </dd>
-                  </div>
-                );
-              })}
+              {rows.map(([key, name, unit, positive, negative]) => (
+                <div key={key}>
+                  <dt>{name}</dt>
+                  <dd>
+                    {renderValue(
+                      metric?.values?.[key],
+                      unit,
+                      positive,
+                      negative,
+                    )}
+                  </dd>
+                </div>
+              ))}
             </dl>
-          )}
-        </section>
-      ))}
+            {metric?.status === "unavailable" && (
+              <p className="hint">
+                {reasons[metric.reason] ?? metric.reason.replaceAll("_", " ")}
+                {metric.joint && ` (${metric.joint})`}
+              </p>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -106,9 +126,8 @@ export function PostureWorkflow({ fit }: { fit?: PostureFit }) {
     load,
   } = useAnalysisRequest<PostureReport>();
 
-  const groups = report ? Object.values(report.metrics) : [];
-  const available = groups.filter(
-    (metric) => metric.status === "available",
+  const available = measurementGroups.filter(
+    ([group]) => report?.metrics[group].status === "available",
   ).length;
   return (
     <section
@@ -128,7 +147,7 @@ export function PostureWorkflow({ fit }: { fit?: PostureFit }) {
         </button>
         {report && (
           <span className="chip" role="status">
-            completed · {available} / {groups.length} groups
+            completed · {available} / {measurementGroups.length} groups
           </span>
         )}
       </div>
@@ -137,7 +156,7 @@ export function PostureWorkflow({ fit }: { fit?: PostureFit }) {
           {error}
         </p>
       )}
-      {report && <Measurements report={report} />}
+      <Measurements metrics={report?.metrics} />
       {!!report?.fit_warnings.length && (
         <details className={`hint ${styles.detail}`}>
           <summary>Fit warnings ({report.fit_warnings.length})</summary>

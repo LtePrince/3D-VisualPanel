@@ -466,13 +466,18 @@ test("posture uses a selected saved fit without masks and clears stale measureme
   const second = { ...savedFit, id: "photo-92", frame_id: 92 };
   const fits = [video, savedFit, second];
   const requests: string[] = [];
+  let releaseReport!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    releaseReport = resolve;
+  });
   await page.route("**/api/v1/skeletons?*", (route) =>
     route.fulfill({ json: { items: fits } }),
   );
-  await page.route("**/api/v1/analyses/posture?*", (route) => {
+  await page.route("**/api/v1/analyses/posture?*", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     const id = params.get("skeleton_id")!;
     requests.push(id);
+    await pending;
     const report = postureReport(fits.find((fit) => fit.id === id)!);
     if (id === video.id) report.source.frame_id++;
     return route.fulfill({ json: report });
@@ -485,11 +490,24 @@ test("posture uses a selected saved fit without masks and clears stale measureme
   await fit.selectOption(second.id);
   const analyze = page.getByRole("button", { name: "Analyze posture" });
   await expect(page.getByRole("button", { name: /1\. Masks/ })).toHaveCount(0);
+  const report = page.getByRole("group", { name: "Posture measurements" });
+  const placeholders = report.getByText("-", { exact: true });
+  await expect(report.getByRole("heading")).toHaveText([
+    "Shoulders",
+    "Hips",
+    "Trunk",
+    "Head",
+  ]);
+  await expect(placeholders).toHaveCount(7);
   expect(requests).toEqual([]);
   await analyze.click();
-  const report = page.getByRole("group", { name: "Posture measurements" });
+  await expect(page.getByRole("button", { name: "Analyzing…" })).toBeDisabled();
+  await expect(placeholders).toHaveCount(7);
+  releaseReport();
   await expect(report).toContainText("+3.59 mm");
   await expect(report).toContainText("-1.99°");
+  await expect(report).toContainText("0.00°");
+  await expect(placeholders).toHaveCount(1);
   await expect(report).toContainText("No reliable joint constraint");
   await expect(
     page.getByRole("status").filter({ hasText: "completed · 3 / 4 groups" }),
@@ -499,8 +517,11 @@ test("posture uses a selected saved fit without masks and clears stale measureme
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
+  await fit.selectOption(savedFit.id);
+  await expect(placeholders).toHaveCount(7);
+  await expect(report).not.toContainText("No reliable joint constraint");
   await page.getByLabel("RGBD photo").selectOption(other.path);
-  await expect(report).toHaveCount(0);
+  await expect(placeholders).toHaveCount(7);
   await expect(analyze).toBeDisabled();
   await page.getByLabel("Input type").selectOption("video");
   await expect(fit).toHaveValue(video.id);
@@ -508,8 +529,9 @@ test("posture uses a selected saved fit without masks and clears stale measureme
   await expect(
     page.getByRole("region", { name: "Analysis workflow" }).getByRole("alert"),
   ).toContainText("does not match");
-  await expect(report).toHaveCount(0);
+  await expect(placeholders).toHaveCount(7);
   await method.selectOption("back");
+  await expect(report).toHaveCount(0);
   await page.getByLabel("Input type").selectOption("photo");
   await expect(page.getByLabel("RGBD photo")).toHaveValue(other.path);
   await expect(page.getByLabel("Keypoints JSON")).toBeDisabled();
