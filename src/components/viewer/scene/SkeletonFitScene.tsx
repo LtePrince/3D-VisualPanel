@@ -22,7 +22,10 @@ import {
   pointInCloudFrame,
   type FloorDisplay,
 } from "@/lib/visualization/point-cloud";
-import { createMeshRenderer } from "@/lib/visualization/skel-mesh";
+import {
+  createMeshRenderer,
+  type MeshMode,
+} from "@/lib/visualization/skel-mesh";
 import {
   fitViewPreset,
   meshProjection,
@@ -203,31 +206,27 @@ export function SkeletonFitScene({
     moved: boolean;
   } | null>(null);
   const previous = useRef<Pixel | null>(null);
+  const gpuCanvas = useRef<HTMLCanvasElement>(null);
+  const cpuCanvas = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<MeshMode>("webgl2");
   const [graphics, setGraphics] = useState<MeshRenderer | string | null>(null);
   const renderer = typeof graphics === "string" ? null : graphics;
-  const wireframe = useCallback((canvas: HTMLCanvasElement | null) => {
-    if (!canvas) return;
+  const wireframe = useCallback((host: HTMLDivElement | null) => {
+    if (!host || !gpuCanvas.current || !cpuCanvas.current) return;
     let current: MeshRenderer | undefined;
-    const init = () => {
-      try {
-        current = createMeshRenderer(canvas);
-        setGraphics(current);
-      } catch (error) {
-        setGraphics(
-          error instanceof Error ? error.message : "Cannot display meshes.",
-        );
-      }
-    };
-    const lost = (event: Event) => {
-      event.preventDefault();
-      setGraphics("WebGL context lost. Waiting for recovery.");
-    };
-    init();
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", init);
+    try {
+      current = createMeshRenderer(
+        gpuCanvas.current,
+        cpuCanvas.current,
+        setMode,
+      );
+      setGraphics(current);
+    } catch (error) {
+      setGraphics(
+        error instanceof Error ? error.message : "Cannot display meshes.",
+      );
+    }
     return () => {
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", init);
       current?.dispose();
       setGraphics(null);
     };
@@ -258,10 +257,12 @@ export function SkeletonFitScene({
     const projectionHeight =
       parseFloat(getComputedStyle(canvas.parentElement!).minHeight) || height;
     // Supersample subpixel wire edges to keep dense OBJ triangles legible.
-    const meshScale = Math.max(
-      dpr,
-      Math.min(2.5, Math.sqrt(3200000 / (width * height))),
-    );
+    const scaleLimit = Math.sqrt(3200000 / (width * height));
+    // Bound the CPU depth and triangle buffers even on HiDPI displays.
+    const meshScale =
+      mode === "cpu"
+        ? Math.min(2, scaleLimit)
+        : Math.max(dpr, Math.min(2.5, scaleLimit));
     for (const c of [canvas, renderer?.canvas]) {
       if (!c) continue;
       const scale = c === canvas ? dpr : meshScale;
@@ -288,7 +289,7 @@ export function SkeletonFitScene({
       joint,
       settings,
     });
-  }, [renderer, fit, view, floor, layers, joint, settings]);
+  }, [renderer, mode, fit, view, floor, layers, joint, settings]);
   const resize = useEffectEvent(draw);
   useEffect(() => {
     const id = requestAnimationFrame(draw);
@@ -366,11 +367,19 @@ export function SkeletonFitScene({
       </div>
       <div className={styles.viewport}>
         {meshes && (
-          <canvas
-            ref={wireframe}
-            data-testid="skeleton-mesh-canvas"
-            aria-hidden="true"
-          />
+          <div ref={wireframe} aria-hidden="true">
+            {(["webgl2", "cpu"] as const).map((backend) => (
+              <canvas
+                key={backend}
+                ref={backend === "cpu" ? cpuCanvas : gpuCanvas}
+                data-testid={
+                  mode === backend ? "skeleton-mesh-canvas" : undefined
+                }
+                data-renderer={backend}
+                hidden={mode !== backend}
+              />
+            ))}
+          </div>
         )}
         <canvas
           ref={overlay}
@@ -442,6 +451,7 @@ export function SkeletonFitScene({
             : "VIDEO · PAUSED"}{" "}
           · FRAME ID {fit.input.frame_id} · BODY {fit.input.body_id} ·{" "}
           {floor ? "CALIBRATED FLOOR" : "DEPTH CAMERA"} · mm
+          {meshes && renderer && mode === "cpu" && " · CPU"}
         </div>
         <div className={styles.messages}>
           {typeof graphics === "string" ? (

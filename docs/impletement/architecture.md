@@ -101,7 +101,8 @@ src/
     ├── visualization/
     │   ├── scene-canvas.ts          # Shared grid, axes and drawing primitives
     │   ├── skeleton-fit.ts         # Anatomical view headings, projection and picking
-    │   ├── skel-mesh.ts            # Native WebGL2 wireframes and depth testing
+    │   ├── skel-mesh.ts            # WebGL2 wireframes and renderer selection
+    │   ├── skel-mesh-cpu.ts        # Software depth testing and Canvas2D output
     │   ├── coordinates.ts          # Common projection and presets
     │   └── point-cloud.ts          # Display frame, grid and fit calculations
     └── export/download.ts          # Source or fit JSON and viewport PNG
@@ -154,7 +155,9 @@ Only the v3 `HEAD` → `head` residual can include `head_alignment`. Its errors 
 
 **RGB comparison.** `lib/results/skeleton.ts` checks the original capture ID for both fitting and preview. A frame without a detected body can still have an RGB image. `resolveRgbSource` uses the saved fit or current recording to find an exact path or a unique filename of the same kind. PDSE checks the frame ID, timestamp and calibration ID. `lib/api/preview.ts` builds image URLs and checks JPEG responses. `useRgbPreview` delays reads while scrubbing and releases the image when the capture changes, playback starts or the panel closes. `useRecordingPreview` manages live camera refresh and photo expiry. The components handle display, resizing and retry controls.
 
-**Rendering.** `SkeletonFitScene` loads on demand and owns the WebGL renderer. `useMeshLayer` fetches each enabled mesh via `lib/api/skeleton.ts` and sends it to an OBJ worker for decoding. A change of fit, directory, renderer or layer visibility cancels the previous transfer, terminates the worker and removes the old mesh. WebGL2 draws depth-tested wireframes, clearing depth between layers. Canvas2D handles joint markers, links, residuals and picking. Both canvases use the same floor transform, projection height and camera. PNG export redraws and composites both surfaces.
+**Rendering.** `SkeletonFitScene` loads on demand and manages mesh rendering. `useMeshLayer` fetches each enabled mesh via `lib/api/skeleton.ts` and sends it to an OBJ worker for decoding. A change of fit, directory or layer visibility cancels the previous transfer, terminates the worker and removes the old mesh. Switching renderers reuses decoded meshes without another download.
+
+WebGL2 is the default. If initialization or mesh upload fails or the browser loses the context, the CPU renderer uses a software depth buffer and writes the wireframes to Canvas2D. The viewer can retry WebGL2 when the context returns. Each renderer tests depth separately for the skin and skeleton so the skeleton remains visible through the skin. The Canvas2D overlay handles joint markers, links, residuals and picking. It shares the mesh projection height, floor transform and camera. PNG export redraws and composites the active mesh canvas and the overlay.
 
 ## Rendering and state
 

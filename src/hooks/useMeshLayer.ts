@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { readSkeletonMesh } from "@/lib/api/skeleton";
 import type { createMeshRenderer } from "@/lib/visualization/skel-mesh";
-import type { MeshData } from "@/types/skeleton";
+import type { MeshData, MeshKind } from "@/types/skeleton";
 
 type MeshRenderer = ReturnType<typeof createMeshRenderer>;
 
@@ -11,7 +11,7 @@ export function useMeshLayer(
   renderer: MeshRenderer | null,
   resourceDir: string,
   runId: string,
-  kind: "skeleton" | "skin",
+  kind: MeshKind,
   enabled: boolean,
 ) {
   const [status, setStatus] = useState("");

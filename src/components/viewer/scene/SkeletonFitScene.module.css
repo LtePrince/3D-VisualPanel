@@ -16,7 +16,7 @@
   background: var(--scene);
 }
 
-.viewport canvas {
+.viewport canvas:not([hidden]) {
   display: block;
   position: absolute;
   inset: 0;

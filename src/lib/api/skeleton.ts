@@ -1,6 +1,7 @@
 import type { Settings } from "@/types/results";
 import type { Job } from "@/types/resources";
 import type {
+  MeshKind,
   SkeletonFit,
   SkeletonRun,
   SkeletonSelection,
@@ -87,7 +88,7 @@ export async function readSkeletonFit(
 export async function readSkeletonMesh(
   settings: Pick<Settings, "resourceDir">,
   id: string,
-  kind: "skeleton" | "skin",
+  kind: MeshKind,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer> {
   const response = await apiResponse(

@@ -33,7 +33,9 @@ Open **Skeleton display** directly below **Keypoints display**. Use **Keypoints 
 2. Under **SKEL FIT**, choose **Body**, **Version** and **Gender**. A multi-person frame requires an explicit selection. The template comes from the weights installed on PDSE. New fits require CUDA.
 3. Select **Fit skeleton**. The panel shows elapsed time and offers **Cancel fit** while the worker runs. PDSE shares one active job slot across acquisition, inference, calibration, surface analysis and fitting.
 4. The completed fit opens if the selection still matches. Use **SKELETON FILES** on the right to reopen complete, accessible fits, newest first. Reopening a fit requires neither weights nor the source JSON. A fit from another source opens with its own observation. Click the selected fit again to return to the current keypoints.
-5. All seven **DISPLAY LAYERS** controls are available from the start. Your choices carry over when you open or close a fit. SKEL joints, wireframes and residuals appear once their data is available. Choose **Front**, **Side**, **Back**, **Top** or **Orbit** to inspect the same acquisition. Meshes require native WebGL2.
+5. All seven **DISPLAY LAYERS** controls are available from the start. Your choices carry over when you open or close a fit. SKEL joints, wireframes and residuals appear once their data is available. Choose **Front**, **Side**, **Back**, **Top** or **Orbit** to inspect the same acquisition.
+
+The viewer prefers WebGL2 and automatically switches to CPU rendering if WebGL2 is unavailable, a mesh upload fails or the browser loses the WebGL context. **CPU** appears in the upper left of the viewport. Both wireframes, camera controls, joint selection and PNG export remain available. Dense meshes may respond more slowly. New fits still require CUDA on the PDSE server.
 
 Use **Refresh** to retry model discovery and reload the saved fits and current backend input. If another file replaces the JSON at the same path, check the frame and select the person again.
 

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { parseSkelObj } from "../src/lib/results/skel-obj";
+import { createCpuMeshRenderer } from "../src/lib/visualization/skel-mesh-cpu";
 import { presetView, project } from "../src/lib/visualization/coordinates";
 import {
   normalAlignedFrame,
@@ -47,7 +48,50 @@ test("rejects empty, malformed and out-of-range OBJ records", () => {
     expect(() => parse(obj)).toThrow();
 });
 
-test("WebGL vertices and Canvas joints share all views, pan, zoom and floor alignment", () => {
+test("CPU depth testing hides rear edges only within the same layer", () => {
+  const width = 64,
+    height = 64;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const renderer = createCpuMeshRenderer({
+    width,
+    height,
+    getContext: () => ({
+      createImageData: () => ({ width, height, data }),
+      putImageData: () => {},
+    }),
+  } as unknown as HTMLCanvasElement);
+  const projection = new Float32Array([
+    1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,
+  ]);
+  const vertices = `v -0.9 -0.9 -0.5
+v 0.9 -0.9 -0.5
+v 0 0.9 -0.5
+v -0.2 -0.2 0.5
+v 0.2 -0.2 0.5
+v 0 0.2 0.5
+`;
+  const front = "f 1 2 3\n",
+    rear = "f 6 5 4\n";
+  const draw = (triangles: string) => {
+    renderer.setMesh("skeleton", parse(vertices + triangles));
+    renderer.draw(projection);
+    return data.slice();
+  };
+  const outline = draw(front);
+  expect(outline.some(Boolean)).toBe(true);
+  expect(draw(front + rear)).toEqual(outline);
+  expect(draw(rear + front)).toEqual(outline);
+  renderer.setMesh("skin", parse(vertices + front));
+  const combined = draw(rear);
+  expect(combined).toContain(99);
+  expect(combined).toContain(173);
+  renderer.remove("skeleton");
+  renderer.draw(projection);
+  expect(data).not.toContain(173);
+  renderer.dispose();
+});
+
+test("Mesh vertices and Canvas joints share all views, pan, zoom and floor alignment", () => {
   const width = 815,
     height = 623;
   const point: Point3 = [110, -320, 2100];

@@ -47,6 +47,8 @@ The right sidebar lists complete, accessible fits under **SKELETON FILES**. Labe
 
 Keep K4ABT confidence levels visually distinct. Mark SKEL joints with amber squares. For a selected mapped joint, show its final error in millimeters and highlight its counterpart when both joint layers are visible. Draw optional residual segments and independent gray wireframes using surface triangles for depth only. Front, side and back views rotate around one fit and retain shoulder and hip tilt, camera origin and millimeter scale.
 
+When the viewer renders wireframes on the CPU, show **CPU** in the upper left of the viewport. Keep the same layer controls and camera view when switching renderers.
+
 Place a collapsible, enlargeable **RGB** window in the center column. Show the original photo or paused capture only when frame ID, timestamp and camera calibration match. Clear stale images during playback or selection changes. Show **Pause for RGB** while playing and **RGB unavailable** on a missing or mismatched source.
 
 ## Keypoint viewport and playback

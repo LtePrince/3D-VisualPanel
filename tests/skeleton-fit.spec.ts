@@ -374,9 +374,15 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
           });
         }
         state.meshes.push(artifact);
+        // The two wireframes occupy opposite halves of the calibrated front view.
+        const side = artifact === "skeleton.obj" ? -1 : 1;
         return route.fulfill({
           contentType: "model/obj",
-          body: "v 0 0 2000\nv 500 0 2000\nv 0 500 2000\nf 1 2 3\n",
+          body: `v ${side * 200} -1400 1800
+v ${side * 700} -1400 1800
+v ${side * 450} -800 1800
+f 1 2 3
+`,
         });
       }
       default:
@@ -908,27 +914,18 @@ test("joint selection highlights the canvas without changing the fit summary or 
   await expect(dialog).toBeHidden();
   await expect(quality).toBeFocused();
   expect(await quality.innerText()).toBe(summary);
-  const gl = await page
-    .getByTestId("skeleton-mesh-canvas")
-    .evaluate((c) => !!(c as HTMLCanvasElement).getContext("webgl2"));
-  if (gl) {
-    await expect.poll(() => state.meshes).toContain("skeleton.obj");
-    expect(state.meshes).not.toContain("skin.obj");
-    await page.getByLabel("K4ABT joints").uncheck();
-    await page.getByLabel("SKEL joints").uncheck();
-    const legend = page.locator(".scene-legend");
-    await expect(legend).toContainText("Skeleton");
-    await expect(legend).not.toContainText(/K4ABT|SKEL|Low/);
-    expect(await canvas.boundingBox()).toEqual(rect);
-    await page.getByLabel("Skin mesh").check();
-    await expect.poll(() => state.meshes).toContain("skin.obj");
-    await expect(page.getByText(/Loading (skin|skeleton) mesh/)).toHaveCount(0);
-    await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
-  } else {
-    await expect(page.locator(".viewer-column [role=alert]")).toContainText(
-      "WebGL",
-    );
-  }
+  await expect.poll(() => state.meshes).toContain("skeleton.obj");
+  expect(state.meshes).not.toContain("skin.obj");
+  await page.getByLabel("K4ABT joints").uncheck();
+  await page.getByLabel("SKEL joints").uncheck();
+  const legend = page.locator(".scene-legend");
+  await expect(legend).toContainText("Skeleton");
+  await expect(legend).not.toContainText(/K4ABT|SKEL|Low/);
+  expect(await canvas.boundingBox()).toEqual(rect);
+  await page.getByLabel("Skin mesh").check();
+  await expect.poll(() => state.meshes).toContain("skin.obj");
+  await expect(page.getByText(/Loading (skin|skeleton) mesh/)).toHaveCount(0);
+  await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "PNG ↓" }).click();
   expect((await download).suggestedFilename()).toBe("pdse-skeleton-fit.png");
@@ -942,6 +939,122 @@ test("joint selection highlights the canvas without changing the fit summary or 
   await expect(dialog).toContainText("Estimated from segment lengths");
   await page.keyboard.press("Escape");
   await expect(fitButton(page)).toHaveAttribute("aria-pressed", "false");
+});
+
+function paintedMeshHalves(page: Page) {
+  return page.getByTestId("skeleton-mesh-canvas").evaluate((node) => {
+    const canvas = node as HTMLCanvasElement;
+    const ctx = canvas.getContext("2d")!;
+    const half = Math.floor(canvas.width / 2);
+    const painted = (x: number) => {
+      const { data } = ctx.getImageData(x, 0, half, canvas.height);
+      for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+      return false;
+    };
+    return [painted(0), painted(half)];
+  });
+}
+
+test("without WebGL2, CPU wireframes follow the camera, layer toggles and PNG export", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const prototype = HTMLCanvasElement.prototype;
+    prototype.getContext = new Proxy(prototype.getContext, {
+      apply(target, canvas, args) {
+        return args[0] === "webgl2"
+          ? null
+          : Reflect.apply(target, canvas, args);
+      },
+    });
+  });
+  await setup(page);
+  await fitButton(page).click();
+  const mesh = page.getByTestId("skeleton-mesh-canvas");
+  await expect(mesh).toHaveAttribute("data-renderer", "cpu");
+  await expect(page.locator(".scene-corner")).toContainText("CPU");
+  const camera = page.getByLabel("Camera view");
+  await camera.selectOption("front");
+  const halves = () => paintedMeshHalves(page);
+  await expect.poll(halves).toEqual([true, false]);
+  await page.getByLabel("Skin mesh").check();
+  await expect.poll(halves).toEqual([true, true]);
+  await page.getByLabel("Skeleton mesh").uncheck();
+  await expect.poll(halves).toEqual([false, true]);
+  await camera.selectOption("back");
+  await expect.poll(halves).toEqual([true, false]);
+  await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
+
+  const snapshot = async () => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "PNG ↓" }).click();
+    const path = await (await download).path();
+    const bytes = readFileSync(path!);
+    expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+    return bytes;
+  };
+  const withSkin = await snapshot();
+  await page.getByLabel("Skin mesh").uncheck();
+  await expect(mesh).toHaveCount(0);
+  expect(withSkin.equals(await snapshot())).toBe(false);
+});
+
+test("a failed skin upload keeps both decoded layers on the CPU", async ({
+  page,
+}) => {
+  const { state } = await setup(page);
+  await fitButton(page).click();
+  const mesh = page.getByTestId("skeleton-mesh-canvas");
+  await expect.poll(() => state.meshes).toContain("skeleton.obj");
+  await expect(page.getByText("Loading skeleton mesh…")).toHaveCount(0);
+  test.skip(
+    (await mesh.getAttribute("data-renderer")) !== "webgl2",
+    "No WebGL2 context",
+  );
+  await page.getByLabel("Camera view").selectOption("front");
+  await mesh.evaluate((node) => {
+    const gl = (node as HTMLCanvasElement).getContext("webgl2")!;
+    gl.getError = () => gl.OUT_OF_MEMORY;
+  });
+  await page.getByLabel("Skin mesh").check();
+  await expect(mesh).toHaveAttribute("data-renderer", "cpu");
+  await expect.poll(() => paintedMeshHalves(page)).toEqual([true, true]);
+  await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
+  expect(state.meshes).toEqual(["skeleton.obj", "skin.obj"]);
+});
+
+test("WebGL context loss and recovery reuse the mesh and preserve the view", async ({
+  page,
+}) => {
+  const supported = await page.evaluate(
+    () =>
+      !!document
+        .createElement("canvas")
+        .getContext("webgl2")
+        ?.getExtension("WEBGL_lose_context"),
+  );
+  test.skip(!supported, "Browser cannot simulate WebGL context loss");
+  const { state } = await setup(page);
+  await fitButton(page).click();
+  const mesh = page.getByTestId("skeleton-mesh-canvas");
+  await expect(mesh).toHaveAttribute("data-renderer", "webgl2");
+  await page.getByLabel("Camera view").selectOption("front");
+  await expect.poll(() => state.meshes).toContain("skeleton.obj");
+  await expect(page.getByText("Loading skeleton mesh…")).toHaveCount(0);
+  const requests = state.meshes.length;
+  const extension = await mesh.evaluateHandle((node) =>
+    (node as HTMLCanvasElement)
+      .getContext("webgl2")!
+      .getExtension("WEBGL_lose_context")!,
+  );
+  await extension.evaluate((ext) => ext.loseContext());
+  await expect(mesh).toHaveAttribute("data-renderer", "cpu");
+  await expect.poll(() => paintedMeshHalves(page)).toEqual([true, false]);
+  await expect(page.locator(".viewer-column [role=alert]")).toHaveCount(0);
+  await extension.evaluate((ext) => ext.restoreContext());
+  await expect(mesh).toHaveAttribute("data-renderer", "webgl2");
+  await expect(page.getByLabel("Camera view")).toHaveValue("front");
+  expect(state.meshes).toHaveLength(requests);
 });
 
 test("HEAD residuals start at the corrected target while selection highlights the SDK marker", async ({

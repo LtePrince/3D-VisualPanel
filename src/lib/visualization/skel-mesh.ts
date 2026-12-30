@@ -1,6 +1,7 @@
-import type { MeshData } from "../../types/skeleton";
+import type { MeshData, MeshKind } from "../../types/skeleton";
+import { createCpuMeshRenderer } from "./skel-mesh-cpu";
 
-type MeshKind = "skeleton" | "skin";
+export type MeshMode = "webgl2" | "cpu";
 type Buffers = {
   vertices: WebGLBuffer;
   triangles: WebGLBuffer;
@@ -59,10 +60,10 @@ function triangleEdges(indices: Uint32Array) {
 }
 
 /** One WebGL context for both wireframes. Positions stay in raw camera millimetres. */
-export function createMeshRenderer(canvas: HTMLCanvasElement) {
+function createWebGLRenderer(canvas: HTMLCanvasElement) {
   const context = canvas.getContext("webgl2", { antialias: true, depth: true });
-  if (!context)
-    throw Error("WebGL 2 is unavailable. Mesh layers are disabled.");
+  if (!context || context.isContextLost())
+    throw Error("WebGL 2 is unavailable.");
   const gl = context;
   const program = wireProgram(gl);
   const projection = gl.getUniformLocation(program, "projection");
@@ -145,4 +146,75 @@ export function createMeshRenderer(canvas: HTMLCanvasElement) {
     gl.deleteProgram(program);
   }
   return { canvas, setMesh, remove, draw, dispose };
+}
+
+/** Keep decoded meshes alive across backend changes, including context recovery. */
+export function createMeshRenderer(
+  gpu: HTMLCanvasElement,
+  cpu: HTMLCanvasElement,
+  onMode: (mode: MeshMode) => void,
+) {
+  const meshes = new Map<MeshKind, MeshData>();
+  type Backend = ReturnType<typeof createWebGLRenderer>;
+  let active: Backend;
+
+  function activate(next: Backend) {
+    try {
+      for (const [kind, mesh] of meshes) next.setMesh(kind, mesh);
+    } catch (error) {
+      next.dispose();
+      throw error;
+    }
+    active?.dispose();
+    active = next;
+    onMode(active.canvas === gpu ? "webgl2" : "cpu");
+  }
+
+  function fallback() {
+    if (active?.canvas !== cpu) activate(createCpuMeshRenderer(cpu));
+  }
+
+  function tryWebGL() {
+    try {
+      activate(createWebGLRenderer(gpu));
+    } catch {
+      fallback();
+    }
+  }
+
+  function lost(event: Event) {
+    event.preventDefault();
+    fallback();
+  }
+
+  tryWebGL();
+  gpu.addEventListener("webglcontextlost", lost);
+  gpu.addEventListener("webglcontextrestored", tryWebGL);
+  return {
+    get canvas() {
+      return active.canvas;
+    },
+    setMesh(kind: MeshKind, mesh: MeshData) {
+      meshes.set(kind, mesh);
+      try {
+        active.setMesh(kind, mesh);
+      } catch (error) {
+        if (active.canvas === cpu) throw error;
+        fallback();
+      }
+    },
+    remove(kind: MeshKind) {
+      meshes.delete(kind);
+      active.remove(kind);
+    },
+    draw(matrix: Float32Array) {
+      active.draw(matrix);
+    },
+    dispose() {
+      gpu.removeEventListener("webglcontextlost", lost);
+      gpu.removeEventListener("webglcontextrestored", tryWebGL);
+      meshes.clear();
+      active.dispose();
+    },
+  };
 }

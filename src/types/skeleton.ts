@@ -36,6 +36,7 @@ export type SkeletonLayers = {
   grid: boolean;
   connections: boolean;
 };
+export type MeshKind = "skeleton" | "skin";
 export type MeshData = { positions: Float32Array; indices: Uint32Array };
 export type JointSelection = { layer: "observation" | "skel"; name: string };
 export type JointResidual = {
