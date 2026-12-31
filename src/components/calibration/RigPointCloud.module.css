@@ -1,0 +1,57 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel > section {
+  flex: 1;
+}
+.panel[data-empty="true"] canvas {
+  pointer-events: none;
+}
+.panel :global(.scene-actions) {
+  flex-wrap: wrap;
+}
+.panel select:disabled {
+  color: var(--secondary);
+  cursor: not-allowed;
+}
+.heading,
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.heading h2 {
+  font-size: 16px;
+}
+.level {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--secondary);
+}
+.calibration {
+  font:
+    11px ui-monospace,
+    monospace;
+  color: var(--secondary);
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend span::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.legend span + span::before {
+  background: var(--warning);
+}
+.legend [data-muted="true"] {
+  opacity: 0.55;
+}

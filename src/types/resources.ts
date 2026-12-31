@@ -1,3 +1,4 @@
+import type { RigJobKind } from "./rig";
 import type {
   AnalysisInputs,
   AnalysisStage,
@@ -25,6 +26,7 @@ export type Resource = {
 export type Job = {
   id: string;
   kind:
+    | RigJobKind
     | "inference"
     | "recording"
     | "photo"
@@ -43,6 +45,7 @@ export type Job = {
   duration: number | null;
   delay?: number | null;
   preview_until?: number | null;
+  calibration_id?: string | null;
   photo_count?: number | null;
   output_ids?: string[];
   source_path?: string | null;

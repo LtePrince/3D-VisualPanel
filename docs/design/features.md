@@ -2,7 +2,7 @@
 
 ## 1. Purpose and Goals
 
-3D-VisualPanel is the visualization frontend for 3D-PDSE. It supports RGBD acquisition, keypoint inspection, single-frame SKEL fitting, floor calibration, back-surface analysis and standing posture measurements.
+3D-VisualPanel is the visualization frontend for 3D-PDSE. It supports RGBD acquisition, keypoint inspection, single-frame SKEL fitting, floor calibration, dual-camera preview and extrinsic calibration, back-surface analysis and standing posture measurements.
 
 This document defines current features and future interaction goals. Synchronized camera/keypoint overlays, real-time human analysis, and trajectory/metric dashboards remain planned. The [Chinese version](features_zh.md) is maintained alongside this document.
 
@@ -15,6 +15,7 @@ This document defines current features and future interaction goals. Synchronize
 - Record RGBD MKV or capture interval photo sequences through PDSE, sharing an RGB preview with acquisition. A photo is a complete RGB/depth/IR/metadata folder.
 - Upload or select RGBD videos/photos, invoke CPU/CUDA offline inference, inspect processed captures and separate mask output, and cancel inference.
 - Start/stop a calibration session, display IMU/depth points, request a stationary floor estimate, and inspect/download accepted backend results.
+- Check dual-camera synchronization, capture ChArUco pairs, estimate camera extrinsics and inspect both live point clouds alongside the RGB feeds.
 - Analyze one inferred RGBD photo through Masks, Calibrated back point cloud, Surface contours, and Estimated spinal surface line stages, including rejection diagnostics and saved-run reopening.
 - Inspect shoulder, hip, trunk and head measurements from a saved SKEL fit of a photo or video frame.
 - Manage JSON, video, photo, and masks resources through download, browser-local removal/restoration/references, and confirmed backend deletion. Accepted calibrations, saved SKEL fits and surface analyses appear in their own views.
@@ -36,7 +37,7 @@ The following end-to-end workflow remains a goal for future RGB and real-time ex
 4. View original images, 2D keypoints, 3D skeletons, posture states, and relevant metrics synchronously.
 5. End acquisition or analysis, replay specific frames and time intervals, and inspect or export results.
 
-Each view uses one input at a time. Both keypoint and skeleton views support choosing a person in a multi-person frame. Back-surface analysis requires one unambiguous tracked person.
+The keypoint, skeleton and analysis views each use one input at a time. Both keypoint and skeleton views support choosing a person in a multi-person frame. Back-surface analysis requires one unambiguous tracked person.
 
 ## 3. Input and Session Management
 
@@ -53,7 +54,33 @@ Start/stop one backend camera session and show acceleration, angular velocity, s
 
 Leaving the page requests camera closure. Stream loss clears live readings and points; orientation mismatch hides the accepted floor grid. PDSE saves accepted references independently of browser preferences. The frontend displays coefficients and rotates preview coordinates; it does not fit planes or modify original skeleton data. Recalibrate after any camera movement, including translation, which the live tilt check cannot detect.
 
-### 3.3 Planned Session Extensions
+### 3.3 Dual-Camera Preview, Pairing and Calibration
+
+Opening **Calibration → Dual camera** or stopping preview scans for connected cameras. Use **Rescan cameras** after changing USB connections while idle. The dropdowns above **Start camera** show each camera’s SDK index and serial number. The first two distinct cameras are assigned to A (master) and B (subordinate). Later scans preserve roles by serial number even when indices change.
+
+Each dropdown disables the other role’s camera. Use **Swap roles** to match the sync wiring. **Start camera** stays disabled until two distinct cameras are selected. Connect both wired Femto Bolts to the same host.
+
+The top right of **RGB preview** shows the fixed settings even before startup. Both cameras use 1080p color, `NFOV_UNBINNED` depth and 15 FPS. The skew tolerance is ±1000 µs. **Camera and sync settings** lets you adjust only the shared **Exposure** and **B delay**.
+
+**STARTING** covers the wait for both cameras. Once both RGB views arrive, the page displays them together. **UNPAIRED** and **PAIRED** report whether the frames passed the timing checks. **WAITING** indicates a fresh snapshot is needed. Under **Corrected skew**, **Depth** and **RGB** show signed time differences in µs, calculated as B minus A minus the configured B delay.
+
+In **Board capture**, download **ChArUco PDF**, print at actual size and measure one square. Set **Sequence name** (default `dual`), **Pair count** (5–40, default 12) and **Interval / s** (default 2). **Capture RGBD pairs** requires a live synchronized preview from the selected cameras. It starts a sequence on the same open cameras. Keep the cameras fixed and vary the board pose between shots.
+
+A preview alone lasts up to ten minutes, saves no sequence and stops when leaving this view. Once capture starts, it continues after navigation. **Stop camera** releases both devices and keeps any completed pairs.
+
+While idle, choose a saved **Board sequence** with 5–40 pairs in **Extrinsic calibration**. Enter the actual **Measured square / mm** (default 35) and select **Calibrate sequence**. Follow progress or select **Cancel calibration**. On success, review the reprojection RMS, baseline and counts of used and rejected pairs. Expand **Rejected pairs** for individual reasons when available. **Extrinsics JSON** downloads the saved camera extrinsics.
+
+After a calibration submitted on this page succeeds, VisualPanel rescans the cameras. Preview starts automatically with the previous settings if the selected serial numbers match the board sequence in A/B order. The cameras stay off if the pair differs, calibration fails or is cancelled, or you leave the page. Browsing history alone never starts preview. Use **Start camera** for manual startup.
+
+Board sequences retain the two factory calibration IDs independently of previous extrinsics. Each saved calibration identifies its source sequence through `capture_id`. For live preview, PDSE automatically selects the newest valid extrinsics matching both serial numbers and factory calibration IDs in A/B order. Recalibrate after moving either camera.
+
+When master A’s serial number matches the saved sequence, **Calibrate sequence** includes its `master_index`. PDSE collects about 10 seconds of IMU and depth data from A. Keep A stationary with the floor visible. An unchanged setup can reuse an existing sequence. Omitting `master_index` runs the offline extrinsic solve only. A failed level measurement still allows a valid extrinsic result.
+
+Only the new extrinsic result stores a valid `level`. The board sequence and single-camera floor history remain unchanged. Preview startup reads the latest matching result without measuring again. Both clouds share a display rotation with +Y down. `floor` adds a measured grid and `gravity` corrects tilt only. Without a valid level, the viewer indicates that the clouds remain in camera A coordinates. **Front** is the initial and reset view.
+
+**Point cloud preview** stays below **RGB preview** and automatically replaces its placeholder with live points once matching extrinsics and valid synchronized depth data from both cameras are available. Use **Live clouds** to display **A and B**, **A only** or **B only**. The legend identifies **A · Master** and **B · Subordinate**. Orbit, view presets and **Reset view** affect only the point cloud. Both RGB feeds remain visible. Quantitative overlap checks are available through the PDSE API. Dedicated dual-camera capture of people remains future work.
+
+### 3.4 Planned Session Extensions
 
 - Show backend connectivity, available features, and unsupported capabilities, avoiding controls that suggest unavailable operations can be executed.
 - Support selection of RGB and RGBD input paths, distinguishing live acquisition, offline images, and offline videos or recordings.

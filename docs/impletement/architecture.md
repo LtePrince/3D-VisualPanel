@@ -49,7 +49,7 @@ src/
 ├── components/
 │   ├── layout/                     # AppShell and shared PageHeading
 │   ├── analysis/                   # Keypoint, SKEL, back and posture views
-│   ├── calibration/                # IMU/floor controls and PointCloudScene
+│   ├── calibration/                # Floor and dual-camera panels, PointCloudScene
 │   ├── viewer/scene/               # Skeleton canvas and view controls
 │   ├── viewer/details/             # Keypoint inspector and SKEL fit quality
 │   ├── playback/                   # Keypoint timestamp timeline
@@ -66,7 +66,11 @@ src/
 │   ├── useResources.ts             # Backend resources and browser-local list state
 │   ├── useUpload.ts                # Shared upload progress, cancellation and refresh
 │   ├── useJobs.ts                  # Task snapshots and shared SSE
-│   ├── useCalibration.ts           # Camera ownership and live calibration SSE
+│   ├── useCalibration.ts           # Floor session ownership and live calibration SSE
+│   ├── useRig.ts                   # Camera ownership and preview-to-capture transition
+│   ├── useRigCalibration.ts        # Board sequences, calibration jobs and saved results
+│   ├── useRigDevices.ts            # Camera discovery and role selection by serial number
+│   ├── useRigPreview.ts            # Latest dual-camera preview snapshot
 │   ├── useFloorReferences.ts       # Accepted reference discovery
 │   ├── useAnalysisRequest.ts       # Cancellable fit-list and posture reads
 │   └── usePhotoAnalysis.ts         # Saved runs, job changes and lazy artifacts
@@ -76,6 +80,7 @@ src/
 │   ├── results.ts                  # Parsed recordings and optional file digest
 │   ├── resources.ts                # Resource/job responses
 │   ├── calibration.ts              # IMU, planes, saved references and live states
+│   ├── rig.ts                      # Camera identities, paired previews and rig manifests
 │   └── analysis.ts                 # Back-analysis artifacts and posture reports
 └── lib/
     ├── config.ts                   # Defaults and settings validation
@@ -87,7 +92,8 @@ src/
     │   ├── jobs.ts                 # Capture, inference and calibration operations
     │   ├── preview.ts              # Preview URLs and JPEG requests
     │   ├── job-events.ts           # Shared general job EventSource
-    │   ├── calibration.ts          # Calibration parsing
+    │   ├── calibration.ts          # Floor calibration parsing
+    │   ├── rig.ts                  # Camera discovery, preview, capture and calibration
     │   ├── analysis.ts             # Back-analysis jobs and artifacts, posture reads
     │   ├── folder-upload.ts        # Stored ZIP packing
     │   ├── photo-upload.ts         # Complete photo-folder transfer
@@ -131,7 +137,7 @@ Local keypoint inspection follows file selection → `parseRecording` → valida
 
 Back analysis uses a job. Posture analysis reads a report on demand. The optional PDSE FastAPI service exposes resources and serialized recording, photography, inference, calibration, analysis and skeleton fitting jobs. It invokes the validated CLI for inference and the shared Orbbec capture worker in separate processes. Query jobs once on entry/completion, use POST results for start/stop, and receive progress through SSE. Live pose-analysis streaming is not implemented.
 
-The selected capture drives each viewer's scene and timeline. Keypoints display also updates the joint inspector. Skeleton display updates the RGB preview and fit selection. Back analysis uses its saved photo, frame, body and stage manifest. Posture analysis follows the selected SKEL fit. Calibration uses its own camera-session snapshots. Retain timestamp units at transport boundaries and convert explicitly for browser playback. Clear or isolate old data when changing sources.
+The selected capture drives each viewer's scene and timeline. Keypoints display also updates the joint inspector. Skeleton display updates the RGB preview and fit selection. Back analysis uses its saved photo, frame, body and stage manifest. Posture analysis follows the selected SKEL fit. Floor calibration uses its own camera-session snapshots. Dual-camera preview, capture and calibration share job events. The paired RGB feeds and aligned point clouds use separate views of the same snapshot. Retain timestamp units at transport boundaries and convert explicitly for browser playback. Clear or isolate old data when changing sources.
 
 ## Single-frame SKEL fitting
 
@@ -169,7 +175,7 @@ Skeleton topology and joint ordering come from result metadata. Current types co
 
 ## Incremental implementation
 
-The feature document defines current scope: photo/MKV inference controls, recording/photography and RGB preview, keypoint playback/static inspection, single-frame SKEL, floor calibration, four-stage photo surface analysis, single-frame posture measurements, resources, and settings. Existing calibration and job SSE are live transport for these operations, not real-time human pose analysis. Pure RGB inference, matched image/keypoint overlays, video surface fusion, general trajectory metrics, and multi-frame fitting remain planned. Add them only with supported backend contracts, preserving backend ownership of algorithms.
+The feature document defines current scope: photo/MKV inference controls, recording/photography and RGB preview, keypoint playback/static inspection, single-frame SKEL, floor calibration, dual-camera preview and extrinsic calibration, four-stage photo surface analysis, single-frame posture measurements, resources, and settings. Existing calibration and job SSE are live transport for these operations, not real-time human pose analysis. Pure RGB inference, matched image/keypoint overlays, video surface fusion, general trajectory metrics, and multi-frame fitting remain planned. Add them only with supported backend contracts, preserving backend ownership of algorithms.
 
 ## Current viewer behavior
 
@@ -189,7 +195,25 @@ Validation uses TypeScript, ESLint, parser tests, and Playwright coverage for re
 
 Recording and inference do not run in Next.js. PDSE owns USB, filesystem permissions and SDK processes. Its `outputs/json`, `outputs/videos`, `outputs/photos` and `outputs/masks` directories contain the actual resources. Resource-directory paths are interpreted in the backend/container filesystem. Saved fits under `skeletons/` use dedicated endpoints and stay outside the generic resource list. Masks are complete indexed groups managed through the same resource API. `lib/api/masks-upload.ts` validates the selected folder layout, then shares the stored-ZIP packer in `lib/api/folder-upload.ts` with photo uploads. The backend verifies decoded mask content before publication. Downloads and confirmed deletion operate on one whole group; the frontend stores only hidden IDs and external references.
 
-`CalibrationPanel` uses `useCalibration` to manage camera ownership and session state. `lib/api/jobs.ts` opens the calibration event stream and checks the session ID. `lib/api/calibration.ts` validates IMU vectors, bounded point arrays and plane units. Page cleanup requests a camera stop, including a late start response after navigation. Disconnected or stale updates clear live values. Saved calibration results remain available separately.
+`CalibrationPanel` selects either `FloorReferencePanel` or `DualCameraPanel`. The floor panel uses `useCalibration` to manage camera ownership and session state. `lib/api/jobs.ts` opens the calibration event stream and checks the session ID. `lib/api/calibration.ts` validates IMU vectors, bounded point arrays and plane units. Page cleanup requests a camera stop, including a late start response after navigation. Disconnected or stale updates clear live values. Saved calibration results remain available separately.
+
+`DualCameraPanel` passes the `useRig` controller to `RigCameraControls`, `RigCalibrationControls`, `RigPreviewPanel` and `RigPointCloud`. The controller uses `useJobs` for preview, capture and calibration progress. On navigation it releases only a preview started by this page.
+
+`useRigDevices` requests `GET /api/v1/rigs/devices` on entry, after preview stops and on **Rescan cameras** while idle. The response lists each device’s `index` and `serial_number` in SDK order. The hook initially selects the first two distinct cameras and keeps assignments by serial number across index changes. `RigCameraControls` shows both identifiers in the A/master and B/subordinate dropdowns above **Start camera**. Each dropdown disables the other selection. **Swap roles** exchanges the two devices. Starting a preview requires two distinct devices.
+
+`POST /jobs/rig-preview` opens a ten-minute preview. VisualPanel sends `master_index` and `subordinate_index` with `master_serial` and `subordinate_serial` so PDSE can verify both identities at open time. VisualPanel omits `calibration_id` so PDSE can match the two connected cameras in A/B order. `useRigPreview` polls `GET /jobs/{id}/rig-preview?include_rgb=true` with one request in flight. A running job returns HTTP 204 while waiting for a fresh snapshot. A stopped or unknown job returns 404. A successful response carries both base64 JPEGs (`rgb_a`, `rgb_b`) and the associated metadata in one atomic snapshot.
+
+PDSE supplies the pairing decision (`synchronized`) and signed depth and color skews in µs, each corrected for the configured B delay. The browser decodes both JPEGs before updating the two views and timing together. RGB remains visible while pairing is pending. A synchronized cloud snapshot identifies the calibration and contains at most 4,000 points per camera. `RigPointCloud.tsx` keeps a separate `PointCloudScene` below **RGB preview**. It automatically renders points when a fresh snapshot contains matching extrinsics and valid synchronized depth data from both cameras. Otherwise it clears both layers and shows a placeholder. The legend identifies **A · Master** and **B · Subordinate**. The **Live clouds** filter, orbit, presets and reset only affect this scene.
+
+Preview uses the optional `level` saved in the latest compatible extrinsic result without measuring again. Both point sets remain in A’s depth coordinates. The viewer rotates both together with +Y down and uses **Front** initially and on reset. `floor` provides a measured grid and `gravity` provides orientation only. Without a valid level, the viewer marks the clouds as uncorrected.
+
+`RigCalibrationControls.tsx` provides **Board capture** and **Extrinsic calibration**. **ChArUco PDF** downloads `GET /rigs/board.pdf`. With a synchronized live preview matching both selected serial numbers, `useRig` sends `name`, `count` and `delay` to `POST /jobs/{id}/rig-capture`. PDSE keeps the job ID, worker and open cameras. Navigation leaves the accepted capture running. An explicit **Stop camera** keeps completed pairs.
+
+`useRigCalibration` reads `GET /rigs` on entry and after publication. It matches each calibration result’s `capture_id` to the selected **Board sequence**. The API omits the top-level `calibration_id` from both new and legacy capture entries and retains both factory calibration IDs. While idle, a sequence with 5–40 saved pairs can be submitted to `POST /jobs/rig-calibration` with `capture_id` and `square_mm`. If the selected master matches the sequence’s `serial_a`, **Calibrate sequence** also sends `master_index`. Without the index PDSE solves the extrinsics offline. The hook tracks progress and supports cancellation. The latest result for that sequence provides RMS, baseline, used and rejected counts, rejection reasons and an **Extrinsics JSON** download from `GET /rigs/calibrations/{id}`.
+
+For leveling, a dedicated Orbbec worker uses about ten seconds of IMU and depth data from A. A valid `level` is stored only in the new extrinsic result. Failure to measure level still allows a valid extrinsic result. Existing board sequences can be reused with unchanged mounts. The source data and single-camera floor history stay unchanged.
+
+Only a successful calibration submitted by the current page triggers automatic preview. After a fresh device scan, the selected serial numbers must match the submitted sequence in A/B order. The page reuses the previous camera settings. The cameras stay off on history selection, navigation, failure, cancellation or a serial mismatch. **Start camera** remains available for manual use. Each new preview automatically uses the latest compatible extrinsics for the two cameras in order, independently of the displayed sequence. Quantitative point-cloud overlap checks remain available through the PDSE API with an explicit `calibration_id`.
 
 `PointCloudScene` reuses the camera-coordinate projection and canvas interaction conventions. It draws backend XYZ points, gravity, and an accepted plane grid with orbit/pan/zoom. `lib/visualization/point-cloud` constructs a right-handed display basis with +Y opposite the accepted up normal n, +Z along the projected camera forward direction, and the origin at the camera. It rotates points, grid and axes consistently, uses the camera X axis when looking vertically, and uses the shared Y-down/Z-forward projection directly. Camera coordinates remain the fallback before acceptance or after a pose mismatch. Reset/presets and fit bounds use the same basis; live updates do not rebuild the viewing pose for an unchanged calibration. The frontend does not estimate gravity or fit the floor; PDSE supplies tilt and n/p/d. `types/calibration` preserves depth-camera coordinates, mm plane units, attempt states and quality fields. Accepted files live in PDSE's separate `calibrations` directory. Saved values and downloads retain their source coordinates.
 

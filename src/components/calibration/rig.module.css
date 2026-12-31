@@ -1,0 +1,303 @@
+.layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 350px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.stack,
+.column,
+.card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+.card {
+  margin: 0;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.previewColumn {
+  align-self: stretch;
+  grid-template-rows: auto 1fr;
+}
+.card h2 {
+  font-size: 16px;
+}
+.card form {
+  min-width: 0;
+}
+.progress,
+.result {
+  display: grid;
+  gap: 10px;
+}
+.progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.result {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.result dd {
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+.rejections {
+  max-height: 160px;
+  overflow: auto;
+}
+.row,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 12px;
+}
+.buttons {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 14px;
+}
+.buttons button {
+  flex: 1;
+}
+.stop:enabled {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 43%, var(--border));
+  background: color-mix(in srgb, var(--error) 8%, var(--surface));
+}
+.stop:enabled:hover {
+  background: color-mix(in srgb, var(--error) 16%, var(--surface));
+}
+.previewSettings {
+  margin-inline-start: auto;
+  text-align: right;
+  text-wrap: balance;
+}
+.previewSettings span {
+  white-space: nowrap;
+}
+.roles {
+  display: grid;
+  gap: 12px;
+}
+.cameraHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.cameraHeader h2 {
+  margin-right: auto;
+}
+.cameraHeader button {
+  min-height: 28px;
+  padding: 4px 7px;
+  gap: 5px;
+  font-size: 12px;
+}
+.cameraHeader svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.roles label {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: center;
+}
+.roles select {
+  font-size: 12px;
+}
+.fields,
+.previews {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.card fieldset,
+.fields label,
+.card select,
+.card input {
+  min-width: 0;
+}
+.card select:disabled,
+.card input:disabled {
+  cursor: not-allowed;
+  color: var(--secondary);
+}
+.card details {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.card summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  font-size: 12px;
+}
+.card summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-right: 1.5px solid var(--secondary);
+  border-bottom: 1.5px solid var(--secondary);
+  transform: rotate(45deg);
+}
+.card details[open] summary::after {
+  transform: rotate(225deg);
+}
+.card summary:hover {
+  color: var(--accent);
+}
+.card details[open] summary {
+  margin-bottom: 12px;
+}
+.image {
+  display: grid;
+  place-items: center;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--secondary);
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 8px;
+}
+.image img {
+  object-fit: contain;
+}
+.previews figure {
+  min-width: 0;
+}
+.previews figcaption {
+  justify-content: flex-start;
+  gap: 4px 10px;
+  line-height: 20px;
+}
+.previews figcaption span + span {
+  color: var(--secondary);
+  font-size: 11px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  line-height: 14px;
+}
+.timing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  font-size: 12px;
+}
+.timing p.warning {
+  flex-basis: 100%;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--secondary);
+  font:
+    11px/20px ui-monospace,
+    monospace;
+  letter-spacing: 0.7px;
+}
+.status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.skews,
+.skews dl,
+.skews dl > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.skews,
+.skews dl {
+  gap: 8px 20px;
+}
+.skews > span {
+  border-right: 1px solid var(--border);
+  padding-right: 20px;
+  color: var(--secondary);
+}
+.timing dd {
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  min-width: 7ch;
+  white-space: nowrap;
+}
+.card [data-state="PAIRED"] {
+  color: var(--accent);
+}
+.card [data-state="FAILED"] {
+  color: var(--error);
+}
+.card [data-state="UNPAIRED"],
+.warning {
+  color: var(--warning);
+}
+@media (max-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .column {
+    display: contents;
+  }
+  .column > :first-child {
+    order: -1;
+  }
+}
+@media (max-width: 620px) {
+  .previews {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .skews {
+    display: contents;
+  }
+  .skews > span {
+    border: none;
+    padding: 0;
+  }
+  .skews dl {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .card {
+    padding: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .roles label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cameraHeader svg {
+    display: none;
+  }
+}

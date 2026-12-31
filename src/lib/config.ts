@@ -1,4 +1,12 @@
 import type { Settings } from "@/types/results";
+
+export const RIG_PREVIEW_SETTINGS = {
+  color: "1080p",
+  depth: "NFOV_UNBINNED",
+  fps: 15,
+  tolerance_us: 1000,
+} as const;
+
 export const DEFAULT_SETTINGS: Settings = {
   serviceUrl: "http://localhost:8000",
   resourceDir: "outputs",

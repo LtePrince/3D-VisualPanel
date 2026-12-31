@@ -18,6 +18,7 @@ export function useJobs() {
       if (
         previous &&
         ((!jobActive(previous) && jobActive(job)) ||
+          (previous.kind === "rig_capture" && job.kind === "rig_preview") ||
           (previous.status === "stopping" && job.status === "running"))
       )
         return current;

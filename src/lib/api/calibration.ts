@@ -1,14 +1,33 @@
-import type { CalibrationSnapshot, FloorReference } from "@/types/calibration";
+import type {
+  CalibrationSnapshot,
+  FloorPlane,
+  FloorReference,
+} from "@/types/calibration";
 
 const point = (value: unknown): value is [number, number, number] =>
   Array.isArray(value) &&
   value.length === 3 &&
   value.every((item) => typeof item === "number" && Number.isFinite(item));
 
+export function validFloorPlane(value: unknown): value is FloorPlane {
+  const plane = value as FloorPlane | null;
+  return (
+    !!plane &&
+    point(plane.n) &&
+    point(plane.p) &&
+    Number.isFinite(plane.d) &&
+    plane.d > 0 &&
+    plane.p_unit === "mm" &&
+    plane.d_unit === "mm" &&
+    Math.abs(Math.hypot(...plane.n) - 1) <= 1e-3 &&
+    Math.abs(plane.n.reduce((sum, n, i) => sum + n * plane.p[i], plane.d)) <=
+      1e-3
+  );
+}
+
 export function parseFloorReference(value: unknown): FloorReference {
   const reference = value as FloorReference | null;
   const result = reference?.result;
-  const plane = result?.plane;
   if (
     !reference ||
     typeof reference.id !== "string" ||
@@ -20,16 +39,7 @@ export function parseFloorReference(value: unknown): FloorReference {
     result.position_unit !== "mm" ||
     typeof result.serial_number !== "string" ||
     !Number.isFinite(result.created) ||
-    !plane ||
-    !point(plane.n) ||
-    !point(plane.p) ||
-    !Number.isFinite(plane.d) ||
-    plane.d <= 0 ||
-    plane.p_unit !== "mm" ||
-    plane.d_unit !== "mm" ||
-    Math.abs(Math.hypot(...plane.n) - 1) > 1e-3 ||
-    Math.abs(plane.n.reduce((sum, n, i) => sum + n * plane.p[i], plane.d)) >
-      1e-3
+    !validFloorPlane(result.plane)
   )
     throw Error("Invalid saved floor calibration.");
   return reference;

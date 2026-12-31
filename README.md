@@ -9,7 +9,7 @@ A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL 
 | `/keypoints-display` | Play recorded keypoints or inspect a single photo, joint confidence and calibration |
 | `/skeleton-display` | Fit one SKEL pose, compare saved wireframes and check the matching RGB photo or paused frame |
 | `/analysis` | Inspect the back surface from an RGBD photo or measure standing posture from a saved SKEL fit |
-| `/calibration` | Inspect live IMU and 3D depth points, calibrate a horizontal floor, and download n/p/d with millimetre units |
+| `/calibration` | Calibrate a horizontal floor or [preview and calibrate two wired Femto Bolts](#dual-camera-preview-and-pairing) |
 | `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
 | `/offline` | Choose and upload a photo folder or MKV, select Photo/Video, and submit CPU/CUDA inference |
 | `/resources` | Separate JSON, video, photo and masks views; upload, download, hide/restore, reference paths, or delete actual data |
@@ -115,11 +115,49 @@ Tasks and resources are queried once on entry and once when a task finishes. A s
 
 **Calibration** appears immediately before **RGBD recording** in navigation. Navigation labels stay on one line. All pages use the compact Keypoints-style heading: a small eyebrow above an 18px title and 12px description on the same baseline, wrapping when needed. Build PDSE's `pdse_k4a` and `pdse_geometry` targets in the existing container, then restart its backend in the normal Microsoft SDK environment. See the [backend calibration instructions](../3D-PDSE/README.md#imu-assisted-floor-calibration). There are no new npm dependencies. The container uses no display window for this workflow.
 
+### Floor reference
+
 Select **Start camera** to see current acceleration (m/s²), angular velocity (rad/s), timestamps, and camera tilt relative to gravity. The 3D view supports orbit, Shift-drag pan, wheel zoom, front/side/top presets and reset. Its initial zoom is reduced, and the first valid cloud, presets and **Reset view** fit the complete displayed scene while retaining the camera coordinate reference. Live updates preserve manual view adjustments. It displays a bounded cloud of up to 4,000 depth points, camera axes and the backend gravity direction. On desktop, the viewport aligns with the combined camera/IMU cards; calibration controls and saved results share the next row. Tilt compares camera default down (+Y) with gravity; it does not compare the optical axis.
 
 Fix the camera with a broad floor patch visible, then select **Calibrate floor (10 s)** and keep it stationary. Live data continues while PDSE fits the samples. An accepted result shows calibrated tilt, unit up normal `n`, point `p` in mm, `d` in mm, fit RMS, and accepted-frame count. The equation is `n dot x + d = 0`, with `d = -n dot p`. PDSE saves an immutable JSON file in the configured resource directory's `calibrations/` folder; **Download JSON** exports the last accepted attempt in the session. While that pose remains valid, the preview aligns **+Y with -n (down)** and rotates points, the grid and axes together. The display frame is right-handed, keeps the camera origin, and takes its horizontal heading from the camera; it does not provide a compass heading. For a unit normal the displayed floor lies at `Y = d` mm. Reset and presets keep this alignment. Original point data, n/p/d, tilt measurements and downloads retain depth-camera coordinates. If orientation no longer matches, the preview returns to camera coordinates and hides the saved grid. Failed windows show reasons without replacing the last accepted result.
 
 Stop the camera before recording. Leaving this page requests camera closure; a session expires after ten minutes. Disconnected or stale streams clear current values and points. Recalibrate after any camera movement, including translation. Live tilt assumes a stationary camera. Inference snapshots the latest accepted reference into new keypoint JSON; original model positions remain in depth-camera coordinates. Legacy results use the latest saved reference for preview, so their camera pose must match that calibration. Fit residuals do not establish absolute accuracy. Accepted files persist and remain discoverable after a backend restart, while session history is backend memory.
+
+### Dual-camera preview and pairing
+
+Open **Calibration → Dual camera** with two wired Femto Bolts connected to the same host. See the [PDSE setup and USB troubleshooting guide](../3D-PDSE/README.md#dual-camera-capture-and-calibration) for the native bridge and sync hub.
+
+The page scans for cameras on entry and after preview stops. If you reconnect a camera while idle, select **Rescan cameras**. The page keeps each connected camera in its assigned role by serial number even if the SDK changes its index.
+
+1. Check the A (master) and B (subordinate) dropdowns above **Start camera** against the sync wiring. Each option shows the SDK index and serial number. The first two distinct devices are preselected. Each dropdown disables the other role’s device. Use **Swap roles** to reverse the pair. Starting a preview requires two distinct devices.
+   The top right of **RGB preview** shows the fixed settings even before startup. Both cameras use 1080p color, `NFOV_UNBINNED` depth, 15 FPS and a ±1000 µs skew tolerance. **Camera and sync settings** lets you adjust only **Exposure** (default 8,000 µs) and **B delay** (default 160 µs).
+2. Select **Start camera**. **STARTING** can last several seconds while the cameras open. **UNPAIRED** means both views are available but the frames have not passed the timing checks. **PAIRED** means they passed. **WAITING** indicates that the page needs a fresh snapshot.
+3. Under **Corrected skew**, read the **Depth** and **RGB** values in µs. Each is B’s timestamp minus A’s timestamp minus the configured B delay. A positive value means B’s corrected timestamp is later than A’s. If frames remain unpaired, check the roles, sync cables and B delay.
+4. **Point cloud preview** stays below **RGB preview**. Live points appear automatically once PDSE has matching extrinsics and valid synchronized depth data from both cameras. Both RGB feeds remain visible during point-cloud inspection.
+5. Keep the preview running for board capture or select **Stop camera** to release the devices. Leaving the view stops a preview opened here. A preview alone expires after ten minutes and saves no sequence.
+
+#### Leveling during extrinsic calibration
+
+**Calibrate sequence** also measures level when the selected master A matches the board sequence’s master serial number. Keep A fixed with a broad patch of floor visible for about 10 seconds while PDSE samples its IMU and depth data. If the mounts have stayed fixed, you can reuse a saved board sequence.
+
+PDSE saves a valid `level` only in the new extrinsic calibration result. The board sequence and single-camera floor history stay unchanged. **Start camera** uses the latest matching extrinsics and any level saved with them. Opening the cameras takes no new level measurement.
+
+- `floor` levels both clouds with +Y down and draws the measured floor grid.
+- `gravity` uses the IMU to correct tilt without a floor height or grid.
+- If leveling is unavailable, the preview indicates that the clouds remain in camera A coordinates. Extrinsic calibration can still succeed.
+
+Leveling affects only the display. Both point sets remain in camera A coordinates. The initial view and **Reset view** use **Front**.
+
+#### Board capture and extrinsic calibration
+
+1. In **Board capture**, download **ChArUco PDF**. Print the 7 × 5 board at actual size on A4 landscape, mount it flat and measure the printed square size. Keep both cameras fixed throughout capture and calibration.
+2. Set **Sequence name** (default `dual`), **Pair count** (5–40, default 12) and **Interval / s** (default 2). Once the selected cameras show **PAIRED**, select **Capture RGBD pairs**. Vary the board’s angle, distance and position between shots. Hold it still in both views for each pair.
+3. Capture uses the same open cameras. The saved board sequence retains both factory calibration IDs and is independent of any extrinsics used for preview. Leaving this view lets the sequence finish. **Stop camera** ends it early and keeps completed pairs. Calibration needs at least five usable pairs.
+4. Once idle, choose the saved **Board sequence** in **Extrinsic calibration**. Enter the actual **Measured square / mm** (default 35) and select **Calibrate sequence**. You can follow progress or cancel. On success, check the reprojection RMS in pixels, baseline in mm, and used and rejected pair counts. Download the saved calibration via **Extrinsics JSON**.
+5. After a calibration submitted on this page succeeds, VisualPanel rescans the cameras. Preview starts automatically with the previous settings if the selected serial numbers match the board sequence in A/B order. The cameras stay off if the pair differs, calibration fails or is cancelled, or you leave the page. Browsing history alone never starts preview. Use **Start camera** for manual startup.
+6. Live preview loads the newest valid calibration matching both serial numbers and factory calibration IDs in A/B order. In **Point cloud preview**, use **Live clouds** to choose **A and B**, **A only** or **B only**. The legend identifies **A · Master** and **B · Subordinate**. Orbit the view, select a preset or use **Reset view**. Recalibrate after moving either camera.
+
+Dedicated dual-camera capture of people remains future work. Quantitative point-cloud overlap checks are available through the [PDSE API](../3D-PDSE/docs/impletement/architecture.md#dual-camera-workflow).
 
 ## File ownership and browser state
 
@@ -140,7 +178,7 @@ npx playwright install chromium
 npm test
 ```
 
-The suite includes pure parser/geometry tests and browser tests with mocked API/SSE responses. It covers resource discovery, time alignment, references/hiding, exact delete requests, photo/MKV/masks transfer, acquisition/inference controls, calibration, all four photo-analysis stages, settings, and narrow layouts. SKEL tests cover request identity, history, cancellation, OBJ indices, depth-camera and calibrated projections, point selection and playback changes. Backend tests separately exercise temporary files and simulated SDK processes.
+The suite includes pure parser/geometry tests and browser tests with mocked API/SSE responses. It covers resource discovery, time alignment, references/hiding, exact delete requests, photo/MKV/masks transfer, acquisition/inference controls, floor calibration, dual-camera preview, pairing status and cancellation, all four photo-analysis stages, settings, and narrow layouts. SKEL tests cover request identity, history, cancellation, OBJ indices, depth-camera and calibrated projections, point selection and playback changes. Backend tests separately exercise temporary files and simulated SDK processes.
 
 The full suite also requires `python3` and a sibling `../3D-PDSE/src` checkout: `tests/masks.spec.ts` invokes the backend's standard-library mask validator against the browser-generated ZIP. No running backend or SDK is needed for that transfer-contract test. This is a test dependency; the deployed frontend communicates with PDSE through HTTP rather than importing its Python source.
 

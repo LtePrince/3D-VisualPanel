@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Point3 } from "@/types/results";
 import type { FloorPlane } from "@/types/calibration";
 import { presetView, type SceneView } from "@/lib/visualization/coordinates";
@@ -20,29 +27,41 @@ export function PointCloudScene({
   points,
   gravity,
   plane,
+  up,
+  defaultView = DEFAULT_CLOUD_VIEW,
   live,
   highlighted,
+  secondaryColor = "#56616c",
   statusLabel,
+  heading,
+  controls,
+  legend,
+  emptyMessage,
   showFloor = true,
   polylines = NO_POLYLINES,
 }: {
   points: Point3[];
   gravity: Point3 | null;
   plane: FloorPlane | null;
+  up?: Point3;
+  defaultView?: SceneView;
   live: boolean;
   highlighted?: boolean[];
+  secondaryColor?: string;
   statusLabel?: string;
+  heading?: ReactNode;
+  controls?: ReactNode;
+  legend?: ReactNode;
+  emptyMessage?: string;
   showFloor?: boolean;
   polylines?: CloudPolyline[];
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const frame = useMemo(() => normalAlignedFrame(plane?.n ?? null), [plane]);
-  const frameKey =
-    (showFloor ? "floor:" : "cloud:") +
-    (frame && plane
-      ? `${plane.n.join(",")}:${plane.p.join(",")}:${plane.d}`
-      : "camera");
-  const [view, setView] = useState<SceneView>({ ...DEFAULT_CLOUD_VIEW });
+  const waiting = !points.length && !!emptyMessage;
+  const normal = plane?.n ?? up ?? null;
+  const frame = useMemo(() => normalAlignedFrame(normal), [normal]);
+  const frameKey = [showFloor, normal, plane?.p, plane?.d].join(":");
+  const [view, setView] = useState<SceneView>(defaultView);
   const fitted = useRef<string | null>(null);
   const fitView = (next: SceneView) => {
     fitted.current = points.length ? frameKey : null;
@@ -95,6 +114,7 @@ export function PointCloudScene({
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.fillStyle = "#0b0e11";
     ctx.fillRect(0, 0, w, h);
+    if (waiting) return;
     const at = (p: Point3) => projectPointCloud(p, frame, view, w, h);
     const line = (a: Point3, b: Point3, color: string) => {
       ctx.strokeStyle = color;
@@ -115,7 +135,7 @@ export function PointCloudScene({
     for (let index = 0; index < points.length; index++) {
       const point = points[index];
       ctx.fillStyle =
-        highlighted && !highlighted[index] ? "#56616c" : "#69e0bd";
+        highlighted && !highlighted[index] ? secondaryColor : "#69e0bd";
       const [x, y] = at(point);
       ctx.fillRect(x - 1, y - 1, 2, 2);
     }
@@ -138,7 +158,15 @@ export function PointCloudScene({
     const yTip = axes.y.map((value) => value * 750) as Point3;
     for (const [axis, point, color] of [
       ["X", axes.x.map((value) => value * 300) as Point3, "#69e0bd"],
-      [frame ? "Y / -n (down)" : "Y / default down", yTip, "#94a4b2"],
+      [
+        frame
+          ? plane
+            ? "Y / -n (down)"
+            : "Y / gravity (down)"
+          : "Y / default down",
+        yTip,
+        "#94a4b2",
+      ],
       ["Z", axes.z.map((value) => value * 300) as Point3, "#b1bce4"],
     ] as const) {
       line(origin, [...point], color);
@@ -164,7 +192,18 @@ export function PointCloudScene({
     ctx.beginPath();
     ctx.arc(ox, oy, 4, 0, 2 * Math.PI);
     ctx.fill();
-  }, [points, gravity, plane, frame, view, highlighted, showFloor, polylines]);
+  }, [
+    points,
+    gravity,
+    plane,
+    frame,
+    view,
+    highlighted,
+    secondaryColor,
+    showFloor,
+    polylines,
+    waiting,
+  ]);
   useEffect(() => {
     draw();
     const observer = new ResizeObserver(draw);
@@ -173,7 +212,7 @@ export function PointCloudScene({
   }, [draw]);
   useEffect(() => {
     const c = canvas.current;
-    if (!c) return;
+    if (!c || waiting) return;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       fitted.current = frameKey;
@@ -187,20 +226,24 @@ export function PointCloudScene({
     };
     c.addEventListener("wheel", wheel, { passive: false });
     return () => c.removeEventListener("wheel", wheel);
-  }, [frameKey]);
+  }, [frameKey, waiting]);
   return (
     <section className={styles.scene}>
       <div className="scene-toolbar">
-        <div className="scene-title">
-          <span className="status-dot" />
-          <span>3D POINT CLOUD</span>
-          <span className="chip">
-            {statusLabel ?? (live ? "LIVE" : "NO LIVE DATA")}
-          </span>
-        </div>
+        {heading ?? (
+          <div className="scene-title">
+            <span className="status-dot" />
+            <span>3D POINT CLOUD</span>
+            <span className="chip">
+              {statusLabel ?? (live ? "LIVE" : "NO LIVE DATA")}
+            </span>
+          </div>
+        )}
         <div className="scene-actions">
+          {controls}
           <select
             aria-label="Point cloud view"
+            disabled={waiting}
             value={view.preset}
             onChange={(event) =>
               fitView(presetView(event.target.value as SceneView["preset"]))
@@ -211,7 +254,7 @@ export function PointCloudScene({
             <option value="side">Side</option>
             <option value="top">Top</option>
           </select>
-          <button onClick={() => fitView({ ...DEFAULT_CLOUD_VIEW })}>
+          <button disabled={waiting} onClick={() => fitView(defaultView)}>
             Reset view
           </button>
         </div>
@@ -264,20 +307,25 @@ export function PointCloudScene({
         />
         {!points.length && (
           <p className={styles.empty}>
-            {live
-              ? "No valid depth points. Check the scene and depth range."
-              : "Start the camera to inspect depth points and IMU gravity."}
+            {emptyMessage ??
+              (live
+                ? "No valid depth points. Check the scene and depth range."
+                : "Start the camera to inspect depth points and IMU gravity.")}
           </p>
         )}
       </div>
       <div className={styles.legend}>
-        <span>Drag to orbit · Shift-drag to pan · Scroll to zoom</span>
+        {legend ?? (
+          <span>Drag to orbit · Shift-drag to pan · Scroll to zoom</span>
+        )}
         <span data-testid="point-cloud-coordinate-frame">
           {points.length.toLocaleString()} display points · mm ·{" "}
           {polylines.length > 0 && `${polylines.length} polylines · `}
-          {frame
-            ? `N-aligned · +Y = -n (down)${showFloor ? " · Saved floor grid" : ""}`
-            : "Camera coordinates"}
+          {!frame
+            ? "Camera coordinates"
+            : up
+              ? `+Y down · ${plane && showFloor ? "Floor grid" : "IMU aligned"}`
+              : `N-aligned · +Y = -n (down)${showFloor ? " · Saved floor grid" : ""}`}
         </span>
       </div>
     </section>

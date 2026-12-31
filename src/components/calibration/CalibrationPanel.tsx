@@ -1,4 +1,7 @@
 "use client";
+import { useState } from "react";
+import { useSettings } from "@/contexts/SettingsContext";
+import { DualCameraPanel } from "./DualCameraPanel";
 import { useCalibration } from "@/hooks/useCalibration";
 import { calibrationResultUrl } from "@/lib/api/jobs";
 import { jobActive } from "@/types/resources";
@@ -13,6 +16,44 @@ const vector = (values: number[] | null | undefined, digits = 3) =>
 const EMPTY_POINTS: [number, number, number][] = [];
 
 export function CalibrationPanel() {
+  const { settings, ready } = useSettings();
+  const [dual, setDual] = useState(false);
+  return (
+    <main className="management-page">
+      <PageHeading
+        eyebrow={dual ? "CAMERA / DUAL PREVIEW" : "CAMERA / FLOOR REFERENCE"}
+        title="Calibration"
+        description={
+          dual
+            ? "Preview both cameras and check RGB and depth timing."
+            : "Inspect live IMU and depth points, then estimate a horizontal floor."
+        }
+      >
+        <select
+          className={styles.mode}
+          aria-label="Calibration mode"
+          disabled={!ready}
+          value={dual ? "dual" : "floor"}
+          onChange={(event) => setDual(event.target.value === "dual")}
+        >
+          <option value="floor">Floor reference</option>
+          <option value="dual">Dual camera</option>
+        </select>
+      </PageHeading>
+      {dual ? (
+        ready && (
+          <DualCameraPanel
+            key={`${settings.serviceUrl}:${settings.resourceDir}`}
+          />
+        )
+      ) : (
+        <FloorReferencePanel />
+      )}
+    </main>
+  );
+}
+
+function FloorReferencePanel() {
   const camera = useCalibration();
   const data = camera.snapshot,
     imu = data?.status === "live" ? data.imu : null;
@@ -34,12 +75,7 @@ export function CalibrationPanel() {
     ),
   ];
   return (
-    <main className="management-page">
-      <PageHeading
-        eyebrow="CAMERA / FLOOR REFERENCE"
-        title="Calibration"
-        description="Inspect live IMU and depth points, then estimate a horizontal floor."
-      />
+    <>
       {camera.error && (
         <p className="error-banner" role="alert">
           {camera.error}
@@ -246,6 +282,6 @@ export function CalibrationPanel() {
           </section>
         </div>
       </div>
-    </main>
+    </>
   );
 }
