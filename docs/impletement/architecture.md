@@ -70,6 +70,7 @@ src/
 │   ├── useRig.ts                   # Camera ownership and preview-to-capture transition
 │   ├── useRigCalibration.ts        # Board sequences, calibration jobs and saved results
 │   ├── useRigDevices.ts            # Camera discovery and role selection by serial number
+│   ├── useRecording.ts             # Recording form state, job submission and reconnection
 │   ├── useRigPreview.ts            # Latest dual-camera preview snapshot
 │   ├── useFloorReferences.ts       # Accepted reference discovery
 │   ├── useAnalysisRequest.ts       # Cancellable fit-list and posture reads
@@ -194,6 +195,12 @@ Validation uses TypeScript, ESLint, parser tests, and Playwright coverage for re
 `useResources` owns one refresh at a time across job events, manual reloads and uploads. Starting a refresh cancels the previous resource list and its reference checks. Hidden items and inspected paths stay in browser storage. `ResourceActions` requests deletion only after confirmation. `ResourceManager` and `OfflinePanel` share `useUpload` for progress, cancellation and list refresh. Each page decides which resource to select after upload.
 
 Recording and inference do not run in Next.js. PDSE owns USB, filesystem permissions and SDK processes. Its `outputs/json`, `outputs/videos`, `outputs/photos` and `outputs/masks` directories contain the actual resources. Resource-directory paths are interpreted in the backend/container filesystem. Saved fits under `skeletons/` use dedicated endpoints and stay outside the generic resource list. Masks are complete indexed groups managed through the same resource API. `lib/api/masks-upload.ts` validates the selected folder layout, then shares the stored-ZIP packer in `lib/api/folder-upload.ts` with photo uploads. The backend verifies decoded mask content before publication. Downloads and confirmed deletion operate on one whole group; the frontend stores only hidden IDs and external references.
+
+`RecordingPanel` delegates stream settings, mode switching, active job selection and request construction to `useRecording`. Single-camera requests continue through `startCapture`. Dual requests use `startRigRecording` in `lib/api/rig.ts` to post either a duration to `/jobs/rig-recording` or a pair count and interval to `/jobs/rig-photo`. Both send the current SDK indices, serial numbers and shared stream settings. PDSE resolves the calibration reference from actual camera identities.
+
+In dual mode, `useRigDevices` uses calibration history to suggest the initial A/B order. Manual role selection survives rescans by serial number. Both calibration and recording reuse `RigCameraFields`, `useRigPreview` and `RigPreviewPanel`. Recording shows the two RGB frames and timing from one snapshot. Its job can be resumed in the UI after navigation without opening the cameras again. `JobStopButton` occupies the dual recording action slot while the job is running. `JobList` displays saved paths under `videos/<id>/` or `photos/<id>/` and the calibration reference.
+
+`ResourceList` renders each `camera_mode: "dual"` item in the matching video or photo tab. The absolute session path identifies the group for hiding, restoring, ZIP download and confirmed deletion. `singleCameraMedia` filters grouped sessions out of single-camera input selectors. Calibration still lists only board captures.
 
 `CalibrationPanel` selects either `FloorReferencePanel` or `DualCameraPanel`. The floor panel uses `useCalibration` to manage camera ownership and session state. `lib/api/jobs.ts` opens the calibration event stream and checks the session ID. `lib/api/calibration.ts` validates IMU vectors, bounded point arrays and plane units. Page cleanup requests a camera stop, including a late start response after navigation. Disconnected or stale updates clear live values. Saved calibration results remain available separately.
 

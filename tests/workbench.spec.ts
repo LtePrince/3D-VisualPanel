@@ -9,6 +9,8 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { floorReference } from "./fixtures/floor-reference";
+import { calibrationId, primary, secondary } from "./fixtures/rig";
+import type { Resource } from "../src/types/resources";
 import type { Point3 } from "../src/types/results";
 import {
   project as projectPoint,
@@ -1591,6 +1593,118 @@ test("photo resources hide locally and delete the exact group after confirmation
   await expect(card).toHaveCount(0);
   expect(state.deleted).toEqual([photoPath + "standing-photo"]);
   expect(state.items.some((item) => item.kind === "video")).toBe(true);
+});
+
+function dualSession(kind: "video" | "photo") {
+  const video = kind === "video";
+  const key = (video ? "7" : "8").repeat(32);
+  return {
+    ...resource(key.slice(0, 24), key, kind),
+    kind,
+    name: video ? "dual walk" : "dual poses",
+    camera_mode: "dual",
+    serial_a: primary.serial_number,
+    serial_b: secondary.serial_number,
+    frames: video ? 150 : 3,
+    complete: video,
+    calibration_id: video ? calibrationId : null,
+  } satisfies Resource;
+}
+
+for (const kind of ["video", "photo"] as const) {
+  test(`dual ${kind} is one resource with a session ZIP, local restore and confirmed group deletion`, async ({
+    page,
+  }) => {
+    const state = await mockPDSE(page);
+    const session = dualSession(kind);
+    state.items.unshift(session);
+    await page.goto("/resources");
+    await page.getByLabel("File type").selectOption(kind);
+    const cards = page.getByRole("article");
+    const card = cards.filter({
+      has: page.getByRole("heading", { name: session.name, exact: true }),
+    });
+    await expect(cards).toHaveCount(2);
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("DUAL");
+    await expect(card).toContainText(session.path);
+    await expect(card).toContainText(`${session.frames} pairs`);
+    await expect(card).toContainText(session.serial_a);
+    await expect(card).toContainText(session.serial_b);
+    await expect(card).toContainText(
+      session.calibration_id ?? "No matching calibration",
+    );
+    await expect(card.getByText("PARTIAL")).toHaveCount(
+      session.complete ? 0 : 1,
+    );
+
+    await page.route(
+      "**/api/v1/resources/file?*",
+      (route) =>
+        route.fulfill({
+          contentType: "application/zip",
+          headers: {
+            "Content-Disposition": "attachment; filename=recording.zip",
+          },
+          body: Buffer.from("504b0506" + "00".repeat(18), "hex"), // Empty ZIP.
+        }),
+      { times: 1 },
+    );
+    const pending = page.waitForEvent("download");
+    await card.getByRole("link", { name: "Download ZIP" }).click();
+    const download = await pending;
+    expect(new URL(download.url()).searchParams.get("path")).toBe(session.path);
+    expect(download.suggestedFilename()).toBe("recording.zip");
+
+    await card.getByRole("button", { name: "Remove from list" }).click();
+    await expect(card).toHaveCount(0);
+    const show = page.getByLabel("Show removed items");
+    await show.check();
+    await card.getByRole("button", { name: "Restore to list" }).click();
+    await show.uncheck();
+    await expect(card).toBeVisible();
+    const remove = card.getByRole("button", {
+      name: "Delete session",
+      exact: true,
+    });
+    const dialog = page.getByRole("dialog");
+    await remove.click();
+    await expect(dialog).toContainText(session.path);
+    await expect(dialog).toContainText(
+      kind === "video" ? "both MKV files" : "all photo pairs",
+    );
+    await dialog.getByRole("button", { name: "Keep session" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(state.deleted).toEqual([]);
+    await remove.click();
+    await dialog
+      .getByRole("button", { name: "Confirm session deletion" })
+      .click();
+    await expect(card).toHaveCount(0);
+    await expect(cards).toHaveCount(1);
+    expect(state.deleted).toEqual([session.path]);
+  });
+}
+
+test("dual sessions stay out of single-camera inference and analysis pickers", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  state.items.unshift(dualSession("video"), dualSession("photo"));
+  for (const route of ["/offline", "/analysis"]) {
+    await page.goto(route);
+    for (const kind of ["video", "photo"] as const) {
+      await page.getByLabel("Input type").selectOption(kind);
+      const label = route === "/offline" ? "RGBD recording" : `RGBD ${kind}`;
+      const picker = page.getByRole("combobox", { name: label, exact: true });
+      const single =
+        kind === "video"
+          ? videoPath + "rgbd.mkv"
+          : photoPath + "standing-photo";
+      await expect(picker).toHaveValue(single);
+      await expect(picker.locator('option:not([value=""])')).toHaveCount(1);
+    }
+  }
 });
 
 test("wide depth modes submit supported rates and unbinned resets 30 FPS to 15", async ({

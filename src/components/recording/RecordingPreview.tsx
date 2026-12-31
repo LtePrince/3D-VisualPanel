@@ -1,16 +1,37 @@
 "use client";
 import Image from "next/image";
+import { RigPreviewPanel } from "@/components/calibration/RigPreviewPanel";
 import { useRecordingPreview } from "@/hooks/useRgbPreview";
+import { useRigPreview } from "@/hooks/useRigPreview";
 import type { Settings } from "@/types/results";
 import type { Job } from "@/types/resources";
 
-export function RecordingPreview({
-  job,
-  settings,
-}: {
+type PreviewProps = {
   job?: Job;
   settings: Settings;
-}) {
+};
+
+export function RigRecordingPreview({ job, settings }: PreviewProps) {
+  const snapshot = useRigPreview(
+    settings,
+    job?.status === "running" ? job.id : undefined,
+  );
+  return (
+    <RigPreviewPanel
+      recording
+      rig={{
+        active: job,
+        job,
+        pending: undefined,
+        live: snapshot?.data,
+        waiting: snapshot?.waiting,
+        error: snapshot?.error,
+      }}
+    />
+  );
+}
+
+export function RecordingPreview({ job, settings }: PreviewProps) {
   const { frame, notice, running, completedPhoto, expired } =
     useRecordingPreview(job, settings);
   return (

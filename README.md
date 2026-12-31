@@ -10,7 +10,7 @@ A dark React/Next.js workbench for 3D-PDSE keypoint playback, single-frame SKEL 
 | `/skeleton-display` | Fit one SKEL pose, compare saved wireframes and check the matching RGB photo or paused frame |
 | `/analysis` | Inspect the back surface from an RGBD photo or measure standing posture from a saved SKEL fit |
 | `/calibration` | Calibrate a horizontal floor or [preview and calibrate two wired Femto Bolts](#dual-camera-preview-and-pairing) |
-| `/recording` | Switch between video recording and RGBD interval photography with a configurable count; share the RGB preview |
+| `/recording` | Record video or take interval photos from one camera or a synchronized pair with live RGB preview |
 | `/offline` | Choose and upload a photo folder or MKV, select Photo/Video, and submit CPU/CUDA inference |
 | `/resources` | Separate JSON, video, photo and masks views; upload, download, hide/restore, reference paths, or delete actual data |
 | `/settings` | Save resource directory, inference defaults, and viewer preferences |
@@ -101,7 +101,17 @@ Publish Docker port `127.0.0.1:8000:8000` on the Next.js host for the default co
 
 For SDK installation, Docker configuration, allowed filesystem roots, CORS origins, and endpoint details, see [3D-PDSE README](../3D-PDSE/README.md). A normal color-only MKV is not an RGBD input; recording/inference require the actual SDK/container hardware configuration.
 
-The recording form and preview sit side by side on desktop and stack on narrow screens. Start recording to view live RGB at up to 5 Hz. Preview and MKV writing share one camera capture process; the saved RGBD streams use the selected capture rate. Missing/stale frames clear the preview, and stopping a job stops preview requests. Rebuild the PDSE native adapter (ABI 3) and restart the service to enable this capture path.
+The recording form and preview sit side by side on desktop and stack on narrow screens. Choose **Single** or **Dual** in the first field. **Video / Photo** changes the schedule. Check **Destination** at the bottom right before starting.
+
+**Dual camera**. Stop the calibration preview first. In **RGBD recording**, choose **Dual** and check A/master and B/subordinate against the wiring. Initial selection prefers the latest calibrated pair among connected cameras. Use **Swap roles** or **Rescan cameras** if needed. Both streams default to 1080p, `NFOV_UNBINNED` and 15 FPS. Adjust shared exposure and B delay under **Camera and sync settings**. The live view shows both RGB frames and corrected timing together.
+
+- **Video** records two MKVs under `outputs/videos/<id>/`. Startup counts toward the duration. **Stop & save recording** closes both files and checks playback. Use `pairs.jsonl` to match frames across streams after frame drops.
+- **Photo** captures synchronized RGBD pairs under `outputs/photos/<id>/`. **Photo count** counts pairs. **Stop photos** keeps complete pairs.
+- **Jobs** reports the pair count, output path and matching calibration ID. PDSE checks both serials and factory calibrations in A/B order, including the color and depth modes. If no calibration matches, the raw session is still saved. Keep the mounts fixed and recalibrate after moving either camera.
+- **Resources** lists each dual session once under **RGBD videos** or **RGBD photos**. The **DUAL** row shows synchronized pair counts and camera details. You can hide or restore it, download a ZIP or confirm **Delete session** for the whole group. These sessions are excluded from single-camera inputs and the calibration board selector.
+- Navigation leaves recording running. Return to **RGBD recording** to resume preview or stop. With the existing dual-camera backend dependencies installed, restart PDSE to load the new routes.
+
+**Single camera**. Start recording to view live RGB at up to 5 Hz. Preview and MKV writing share one camera capture process; the saved RGBD streams use the selected capture rate. Missing/stale frames clear the preview, and stopping a job stops preview requests. Rebuild the PDSE native adapter (ABI 3) and restart the service to enable this capture path.
 
 **Photo mode** switches only the left-hand acquisition form, preserving the two-column layout and current color/depth selections. Set a photo name, **Capture interval** (0–300 seconds), **Photo count** (1–1000, default 1), color resolution and depth mode. After camera warmup the backend waits one interval before the first capture, then repeats at that interval using the same open camera. Each photo has a separate `outputs/photos/<name>_<color>_<depth>-<session-id>_0001/` directory, with numbering increasing for subsequent photos. Every folder contains `color.jpg`, `depth.raw`, `infrared.raw` and `metadata.json`. Jobs display captured/requested counts. **Stop photos** stops further acquisition and preserves complete photos. The last saved photo remains visible for 10 seconds after completion or stopping, then clears without deleting files. It is fetched once rather than polled. This extension needs only a backend restart when native ABI 3 is already built.
 
@@ -157,7 +167,7 @@ Leveling affects only the display. Both point sets remain in camera A coordinate
 5. After a calibration submitted on this page succeeds, VisualPanel rescans the cameras. Preview starts automatically with the previous settings if the selected serial numbers match the board sequence in A/B order. The cameras stay off if the pair differs, calibration fails or is cancelled, or you leave the page. Browsing history alone never starts preview. Use **Start camera** for manual startup.
 6. Live preview loads the newest valid calibration matching both serial numbers and factory calibration IDs in A/B order. In **Point cloud preview**, use **Live clouds** to choose **A and B**, **A only** or **B only**. The legend identifies **A · Master** and **B · Subordinate**. Orbit the view, select a preset or use **Reset view**. Recalibrate after moving either camera.
 
-Dedicated dual-camera capture of people remains future work. Quantitative point-cloud overlap checks are available through the [PDSE API](../3D-PDSE/docs/impletement/architecture.md#dual-camera-workflow).
+Use **RGBD recording → Dual** for subject capture. Quantitative point-cloud overlap checks are available through the [PDSE API](../3D-PDSE/docs/impletement/architecture.md#dual-camera-workflow).
 
 ## File ownership and browser state
 

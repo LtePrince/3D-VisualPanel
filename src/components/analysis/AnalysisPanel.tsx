@@ -46,8 +46,8 @@ function AnalysisWorkspace() {
   const posture = method === "posture";
   const workflowError = posture ? history.error : jobState.error;
   const loading = library.loading || (posture && history.loading);
-  const resources = library.visible.filter(
-    (resource) => resource.valid && resource.kind === kind,
+  const resources = library.singleCameraMedia.filter(
+    (resource) => resource.kind === kind,
   );
   const fits = (history.data ?? []).filter(
     (fit) =>

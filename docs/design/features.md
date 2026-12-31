@@ -43,8 +43,10 @@ The keypoint, skeleton and analysis views each use one input at a time. Both key
 
 ### 3.1 Current Acquisition and Inference
 
-- Switch recording controls between video and interval photography without starting/stopping a task. Share color/depth selections, validate depth/FPS combinations, and show captured/requested photo counts.
-- Preview RGB during acquisition; after a photo sequence, show its last saved RGB image until the backend preview deadline. Missing/stale frames clear the preview.
+- Choose **Single** or **Dual** before entering a capture name. Choose **Video** or **Photo** to set the schedule. Preserve separate stream settings for each camera mode and validate depth/FPS combinations. Show **Destination** at the bottom right.
+- In dual mode, prefer the newest calibrated pair of connected devices for the initial role assignment. Support manual selection and swapping with distinct serial numbers. Display paired RGB, corrected skew and synchronized counts. A video saves two MKVs plus a pair index. Interval photography saves complete A/B photo groups. **Jobs** shows the output path and matching calibration ID when available. Photo pairs stay separate from board sequences.
+- **Resources** groups each dual session into one **DUAL** entry under RGBD videos or RGBD photos. Users can hide, restore, download or delete the entire group. Single-camera input selectors exclude dual sessions.
+- Preview RGB during acquisition. After a single-camera photo sequence, show its last saved RGB image until the backend preview deadline. Missing/stale frames clear the preview.
 - Select Photo/Video on RGBD inference. Upload one complete photo folder or MKV, or select a valid existing resource. Photo inference processes one frame; transfer percentages and inference capture counts remain separate.
 - Show task progress through shared job SSE, with snapshots on entry, reconnect, completion, and explicit actions rather than fixed job polling. Recording, photography, inference, calibration, SKEL fitting and surface analysis share one active job slot on PDSE.
 
@@ -78,7 +80,7 @@ When master A’s serial number matches the saved sequence, **Calibrate sequence
 
 Only the new extrinsic result stores a valid `level`. The board sequence and single-camera floor history remain unchanged. Preview startup reads the latest matching result without measuring again. Both clouds share a display rotation with +Y down. `floor` adds a measured grid and `gravity` corrects tilt only. Without a valid level, the viewer indicates that the clouds remain in camera A coordinates. **Front** is the initial and reset view.
 
-**Point cloud preview** stays below **RGB preview** and automatically replaces its placeholder with live points once matching extrinsics and valid synchronized depth data from both cameras are available. Use **Live clouds** to display **A and B**, **A only** or **B only**. The legend identifies **A · Master** and **B · Subordinate**. Orbit, view presets and **Reset view** affect only the point cloud. Both RGB feeds remain visible. Quantitative overlap checks are available through the PDSE API. Dedicated dual-camera capture of people remains future work.
+**Point cloud preview** stays below **RGB preview** and automatically replaces its placeholder with live points once matching extrinsics and valid synchronized depth data from both cameras are available. Use **Live clouds** to display **A and B**, **A only** or **B only**. The legend identifies **A · Master** and **B · Subordinate**. Orbit, view presets and **Reset view** affect only the point cloud. Both RGB feeds remain visible. Quantitative overlap checks are available through the PDSE API.
 
 ### 3.4 Planned Session Extensions
 

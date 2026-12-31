@@ -1,4 +1,15 @@
 import type { Settings } from "@/types/results";
+import type { RigRecordingKind } from "@/types/rig";
+
+export const RIG_SYNC_DEFAULTS = {
+  offset_us: 160,
+  exposure_us: 8000,
+};
+
+export const RIG_DESTINATIONS = {
+  rig_recording: "videos",
+  rig_photo: "photos",
+} satisfies Record<RigRecordingKind, string>;
 
 export const RIG_PREVIEW_SETTINGS = {
   color: "1080p",

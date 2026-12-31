@@ -1,8 +1,13 @@
 import type { FloorPlane } from "./calibration";
 import type { Point3 } from "./results";
 
+export type RigRecordingKind = "rig_recording" | "rig_photo";
 export type RigJobKind =
-  "rig_preview" | "rig_capture" | "rig_calibration" | "rig_overlap";
+  | "rig_preview"
+  | "rig_capture"
+  | "rig_calibration"
+  | "rig_overlap"
+  | RigRecordingKind;
 export type CameraSide = "a" | "b";
 
 export type RigDevice = {
@@ -31,6 +36,9 @@ export type RigSequence = {
   count: number;
   delay: number;
 };
+
+export type RigRecordingRequest = RigCameraSettings &
+  (RigSequence | { name: string; duration: number });
 
 /** Up is expressed in the depth coordinates of camera A, like both live clouds. */
 export type RigLevelResult = {

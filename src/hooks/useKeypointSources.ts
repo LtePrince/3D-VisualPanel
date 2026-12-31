@@ -284,10 +284,7 @@ export function useKeypointSources({
       switchKind,
       active,
       sources,
-      media: library.visible.filter(
-        (item) =>
-          item.valid && (item.kind === "photo" || item.kind === "video"),
-      ),
+      media: library.singleCameraMedia,
       local,
       opening,
       path,

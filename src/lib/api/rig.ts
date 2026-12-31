@@ -10,6 +10,7 @@ import type {
   RigJobKind,
   RigLevelResult,
   RigLive,
+  RigRecordingRequest,
   RigSequence,
 } from "@/types/rig";
 import { validFloorPlane } from "./calibration";
@@ -287,6 +288,15 @@ async function submitRigJob(
 
 export function startRigPreview(settings: Settings, input: RigCameraSettings) {
   return submitRigJob(settings, "/jobs/rig-preview", "rig_preview", input);
+}
+
+export function startRigRecording(
+  settings: Settings,
+  input: RigRecordingRequest,
+) {
+  return "duration" in input
+    ? submitRigJob(settings, "/jobs/rig-recording", "rig_recording", input)
+    : submitRigJob(settings, "/jobs/rig-photo", "rig_photo", input);
 }
 
 export async function captureRigSequence(

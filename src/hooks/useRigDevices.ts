@@ -1,24 +1,42 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { listRigDevices } from "@/lib/api/rig";
+import { listRigDevices, listRigs } from "@/lib/api/rig";
 import type { Settings } from "@/types/results";
-import type { RigDevice } from "@/types/rig";
+import type { RigCalibration, RigDevice } from "@/types/rig";
 
 type Roles = { master?: RigDevice; subordinate?: RigDevice };
 type Scan = Roles & {
   request?: { settings: Settings; revision: number };
   devices: RigDevice[];
+  calibrations?: RigCalibration[];
   error?: string;
 };
 
 // Reserve both existing serials before filling gaps. USB indices can change
 // between scans even if the same two cameras are still connected.
-function assignRoles(devices: RigDevice[], previous: Roles): Roles {
+function assignRoles(
+  devices: RigDevice[],
+  previous: Roles,
+  calibrations?: RigCalibration[],
+): Roles {
   const find = (device?: RigDevice) =>
     devices.find((item) => item.serial_number === device?.serial_number);
   const master = find(previous.master);
   const subordinate = find(previous.subordinate);
+  // Use the newest connected pair on first selection. Manual swaps then
+  // survive both USB re-enumeration and the next capture.
+  if (!(master && subordinate)) {
+    for (const calibration of calibrations ?? []) {
+      const a = devices.find(
+        (item) => item.serial_number === calibration.serial_a,
+      );
+      const b = devices.find(
+        (item) => item.serial_number === calibration.serial_b,
+      );
+      if (a && b) return { master: a, subordinate: b };
+    }
+  }
   const available = devices.filter(
     (item) => item !== master && item !== subordinate,
   );
@@ -28,13 +46,17 @@ function assignRoles(devices: RigDevice[], previous: Roles): Roles {
   };
 }
 
-export function useRigDevices(settings: Settings, busy: boolean) {
+export function useRigDevices(
+  settings: Settings,
+  busy: boolean,
+  preferCalibrated = false,
+) {
   const [revision, setRevision] = useState(0);
   const [scan, setScan] = useState<Scan>({ devices: [] });
   // Each return to idle requires a fresh scan before Start is available.
   const request = useMemo(
-    () => (busy ? null : { settings, revision }),
-    [busy, settings, revision],
+    () => (busy ? null : { settings, revision, preferCalibrated }),
+    [busy, settings, revision, preferCalibrated],
   );
   const scanning = !!request && scan.request !== request;
 
@@ -43,15 +65,21 @@ export function useRigDevices(settings: Settings, busy: boolean) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const devices = await listRigDevices(
-          request.settings,
-          controller.signal,
-        );
+        const [devices, history] = await Promise.all([
+          listRigDevices(request.settings, controller.signal),
+          // History is advisory. Raw recording remains available without it.
+          request.preferCalibrated
+            ? listRigs(request.settings, controller.signal).catch(
+                () => undefined,
+              )
+            : undefined,
+        ]);
         if (!controller.signal.aborted)
           setScan((previous) => ({
             request,
             devices,
-            ...assignRoles(devices, previous),
+            calibrations: history?.calibrations,
+            ...assignRoles(devices, previous, history?.calibrations),
           }));
       } catch (error) {
         if (!controller.signal.aborted)
@@ -98,6 +126,11 @@ export function useRigDevices(settings: Settings, busy: boolean) {
     master,
     subordinate,
     pair,
+    knownOrder: scan.calibrations?.some(
+      (item) =>
+        item.serial_a === master?.serial_number &&
+        item.serial_b === subordinate?.serial_number,
+    ),
     locked,
     scanning,
     error: locked ? undefined : scan.error,

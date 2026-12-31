@@ -104,9 +104,9 @@ export function ResourceManager() {
                 {kind === "masks"
                   ? "masks folder"
                   : kind === "photo"
-                    ? "photo folder"
+                    ? "photo or dual session folder"
                     : kind === "video"
-                      ? "MKV"
+                      ? "MKV or dual session folder"
                       : "JSON"}{" "}
                 path visible to PDSE
                 <input

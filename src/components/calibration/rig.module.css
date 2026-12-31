@@ -24,6 +24,34 @@
 .card h2 {
   font-size: 16px;
 }
+.card.recordingOptions {
+  padding: 16px 0 0;
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.recordingOptions .cameraHeader {
+  flex-wrap: wrap;
+}
+.recordingOptions h2 {
+  font-size: 14px;
+}
+@media (min-width: 561px) {
+  .recordingOptions .roles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+  }
+  .recordingOptions .roles > :is(div, p) {
+    grid-column: 1 / -1;
+  }
+  .recordingOptions .roles label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (min-width: 901px) {
+  .card[data-recording="true"] .previews {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .card form {
   min-width: 0;
 }

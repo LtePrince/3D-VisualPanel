@@ -5,6 +5,19 @@ import { fileSize } from "@/lib/resources";
 import { resourceFileUrl } from "@/lib/api/client";
 import { ResourceActions } from "./ResourceActions";
 
+const resourceLabels = {
+  json: "JSON",
+  masks: "MASKS",
+  photo: "RGBD PHOTO",
+  video: "RGBD MKV",
+};
+
+function frameCount(item: Resource) {
+  if (item.frames === undefined) return "";
+  const unit = item.camera_mode === "dual" ? "pair" : "capture";
+  return ` · ${item.frames} ${unit}${item.frames === 1 ? "" : "s"}`;
+}
+
 type Props = {
   items: Resource[];
   settings: Settings;
@@ -32,21 +45,17 @@ export function ResourceList({
         <article className="resource-card" key={item.id}>
           <div>
             <div className="resource-card-title">
-              <span className="chip">
-                {item.kind === "json"
-                  ? "JSON"
-                  : item.kind === "masks"
-                    ? "MASKS"
-                    : item.kind === "photo"
-                      ? "RGBD PHOTO"
-                      : "RGBD MKV"}
-              </span>
+              <span className="chip">{resourceLabels[item.kind]}</span>
+              {item.camera_mode === "dual" && (
+                <span className="chip">DUAL</span>
+              )}
               <h2>{item.name}</h2>
               {hidden.includes(item.id) && (
                 <span className="chip">REMOVED</span>
               )}
               {item.external && <span className="chip">REFERENCE</span>}
-              {item.mask_status === "partial" && (
+              {(item.mask_status === "partial" ||
+                (item.camera_mode === "dual" && item.complete === false)) && (
                 <span className="chip">PARTIAL</span>
               )}
             </div>
@@ -54,17 +63,30 @@ export function ResourceList({
             <p className="hint">
               {fileSize(item.size)} ·{" "}
               {new Date(item.modified * 1000).toLocaleString()}
-              {item.frames !== undefined ? ` · ${item.frames} captures` : ""}
+              {frameCount(item)}
             </p>
+            {item.camera_mode === "dual" && item.valid && (
+              <p className="hint resource-cameras">
+                <span>A · {item.serial_a}</span>
+                <span>B · {item.serial_b}</span>
+                <span>
+                  {item.calibration_id
+                    ? `Calibration ${item.calibration_id}`
+                    : "No matching calibration"}
+                </span>
+              </p>
+            )}
             {!item.valid && <p className="error-text">{item.error}</p>}
           </div>
           <div className="resource-card-controls">
-            <a
-              className="button-link"
-              href={resourceFileUrl(settings, item.path)}
-            >
-              Download
-            </a>
+            {(item.camera_mode !== "dual" || item.valid) && (
+              <a
+                className="button-link"
+                href={resourceFileUrl(settings, item.path)}
+              >
+                {item.camera_mode === "dual" ? "Download ZIP" : "Download"}
+              </a>
+            )}
             {hidden.includes(item.id) && (
               <button
                 onClick={() => {

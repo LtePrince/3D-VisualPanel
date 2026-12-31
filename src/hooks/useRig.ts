@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSettings } from "@/contexts/SettingsContext";
 import { stopJob } from "@/lib/api/client";
 import { captureRigSequence, startRigPreview } from "@/lib/api/rig";
-import { RIG_PREVIEW_SETTINGS } from "@/lib/config";
+import { RIG_PREVIEW_SETTINGS, RIG_SYNC_DEFAULTS } from "@/lib/config";
 import { jobActive } from "@/types/resources";
 import type { RigSequence } from "@/types/rig";
 import { useJobs } from "./useJobs";
@@ -12,15 +12,10 @@ import { useRigCalibration } from "./useRigCalibration";
 import { useRigDevices } from "./useRigDevices";
 import { useRigPreview } from "./useRigPreview";
 
-const defaults = {
-  offset_us: 160,
-  exposure_us: 8000,
-};
-
 export function useRig() {
   const { settings } = useSettings();
   const tasks = useJobs();
-  const [config, setConfig] = useState(defaults);
+  const [config, setConfig] = useState(RIG_SYNC_DEFAULTS);
   const [sessionId, setSessionId] = useState<string>();
   const [actionError, setActionError] = useState("");
   const [pending, setPending] = useState<"start" | "stop" | "capture">();

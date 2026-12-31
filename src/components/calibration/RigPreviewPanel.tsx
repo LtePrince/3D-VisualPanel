@@ -3,6 +3,11 @@ import type { RigController } from "@/hooks/useRig";
 import { RIG_PREVIEW_SETTINGS } from "@/lib/config";
 import styles from "./rig.module.css";
 
+type PreviewState = Pick<
+  RigController,
+  "active" | "job" | "pending" | "live" | "waiting" | "error"
+>;
+
 function cameraState({
   active,
   job,
@@ -10,7 +15,7 @@ function cameraState({
   live,
   waiting,
   error,
-}: RigController) {
+}: PreviewState) {
   if (pending === "stop" || active?.status === "stopping") return "STOPPING";
   if (pending === "start") return "STARTING";
   if (!active) return job?.status === "failed" ? "FAILED" : "STOPPED";
@@ -18,7 +23,13 @@ function cameraState({
   return live.synchronized ? "PAIRED" : "UNPAIRED";
 }
 
-function RgbPreview({ rig }: { rig: RigController }) {
+function RgbPreview({
+  rig,
+  recording,
+}: {
+  rig: PreviewState;
+  recording: boolean;
+}) {
   const { live } = rig;
   const { color, depth, fps, tolerance_us } = RIG_PREVIEW_SETTINGS;
   const state = cameraState(rig);
@@ -35,8 +46,12 @@ function RgbPreview({ rig }: { rig: RigController }) {
       <div className={styles.row}>
         <h2>RGB preview</h2>
         <span className={`hint mono ${styles.previewSettings}`}>
-          {color} · {depth} · <span>{fps} FPS</span> ·{" "}
-          <span>Skew tolerance ±{tolerance_us} µs</span>
+          {!recording && (
+            <>
+              {color} · {depth} · <span>{fps} FPS</span> ·{" "}
+            </>
+          )}
+          <span>Skew tolerance ±{live?.tolerance_us ?? tolerance_us} µs</span>
         </span>
       </div>
       <div className={styles.previews}>
@@ -65,7 +80,7 @@ function RgbPreview({ rig }: { rig: RigController }) {
   );
 }
 
-function Timing({ rig }: { rig: RigController }) {
+function Timing({ rig }: { rig: PreviewState }) {
   const { live, active } = rig;
   const state = cameraState(rig);
   return (
@@ -115,11 +130,26 @@ function Timing({ rig }: { rig: RigController }) {
   );
 }
 
-export function RigPreviewPanel({ rig }: { rig: RigController }) {
+export function RigPreviewPanel({
+  rig,
+  recording = false,
+}: {
+  rig: PreviewState;
+  recording?: boolean;
+}) {
   return (
-    <section className={`settings-section ${styles.card}`}>
-      <RgbPreview rig={rig} />
+    <section
+      aria-label="Camera preview"
+      className={`settings-section ${styles.card}`}
+      data-recording={recording}
+    >
+      <RgbPreview rig={rig} recording={recording} />
       <Timing rig={rig} />
+      {recording && rig.error && (
+        <p role="alert" className="error-text">
+          {rig.error}
+        </p>
+      )}
     </section>
   );
 }

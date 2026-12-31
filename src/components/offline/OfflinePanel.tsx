@@ -49,7 +49,7 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
       }
     },
   );
-  const files = library.visible.filter((r) => r.kind === inputKind && r.valid),
+  const files = library.singleCameraMedia.filter((r) => r.kind === inputKind),
     path = files.some((file) => file.path === selected)
       ? selected
       : files[0]?.path || "";

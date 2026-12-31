@@ -6,32 +6,19 @@ import type {
   RigSequence,
 } from "../src/types/rig";
 import { floorReference } from "./fixtures/floor-reference";
+import {
+  directory,
+  id,
+  calibrationId,
+  primary,
+  secondary,
+  defaults,
+  rigIdentity,
+  savedCalibration,
+  setupRigFeed,
+} from "./fixtures/rig";
 
-const directory = "/workspace/3D-PDSE/outputs";
-const id = "5".repeat(32);
-const calibrationId = "3".repeat(32);
-const primary = { index: 0, serial_number: "PRIMARY-10" };
-const secondary = { index: 1, serial_number: "SECONDARY-20" };
 const third = { index: 3, serial_number: "THIRD-30" };
-const defaults = {
-  master_index: primary.index,
-  subordinate_index: secondary.index,
-  master_serial: primary.serial_number,
-  subordinate_serial: secondary.serial_number,
-  offset_us: 160,
-  tolerance_us: 1000,
-  exposure_us: 8000,
-  color: "1080p",
-  depth: "NFOV_UNBINNED",
-  fps: 15,
-};
-
-const rigIdentity = {
-  serial_a: primary.serial_number,
-  serial_b: secondary.serial_number,
-  calibration_a: "a".repeat(64),
-  calibration_b: "b".repeat(64),
-};
 
 const plane = floorReference.result.plane;
 const gravityLevel = {
@@ -61,34 +48,6 @@ function savedSequence({ name, count }: RigSequence) {
   };
 }
 
-function savedCalibration(
-  { capture_id, square_mm }: RigCalibrationRequest,
-  count: number,
-  level?: unknown,
-) {
-  return {
-    ...rigIdentity,
-    capture_id,
-    square_mm,
-    level,
-    schema_version: "pdse.rig-calibration.v1",
-    id: calibrationId,
-    created: 140,
-    transform: "depth_b_to_depth_a",
-    position_unit: "mm",
-    translation_mm: [611.5, 0, 0],
-    rotation: [
-      [1, 0, 0],
-      [0, 1, 0],
-      [0, 0, 1],
-    ],
-    baseline_mm: 611.5,
-    rms_px: 0.37,
-    used_indices: Array.from({ length: count - 1 }, (_, i) => i + 1),
-    rejected: [{ index: count, reason: "Insufficient shared corners" }],
-  };
-}
-
 type SetupOptions = {
   devices?: RigDevice[];
   discoveryGate?: Promise<void>;
@@ -105,17 +64,7 @@ async function setup(
     results = [],
   }: SetupOptions = {},
 ) {
-  const [rgb_a, rgb_b] = await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 160;
-    canvas.height = 90;
-    const context = canvas.getContext("2d")!;
-    return ["#124340", "#443511"].map((color) => {
-      context.fillStyle = color;
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg").split(",")[1];
-    });
-  });
+  const { rgb_a, rgb_b, publish } = await setupRigFeed(page);
   const jobs: Job[] = [];
   const previewTemplate: Job = {
     id,
@@ -163,26 +112,6 @@ async function setup(
       | "wrong-serial"
       | "cloud",
   };
-  await page.addInitScript(() => {
-    class Stream extends EventTarget {
-      static OPEN = 1;
-      readyState = 1;
-      forward = (event: Event) =>
-        this.dispatchEvent(
-          new MessageEvent("job-update", {
-            data: (event as CustomEvent).detail,
-          }),
-        );
-      constructor() {
-        super();
-        window.addEventListener("rig-job", this.forward);
-      }
-      close() {
-        window.removeEventListener("rig-job", this.forward);
-      }
-    }
-    window.EventSource = Stream as unknown as typeof EventSource;
-  });
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -320,11 +249,6 @@ async function setup(
   const rescan = page.getByRole("button", { name: "Rescan cameras" });
   const images = page.getByRole("img", { name: /Live camera [AB]/ });
   const badge = (text: string) => page.getByText(text, { exact: true }).first();
-  const publish = (update: Job) =>
-    page.evaluate(
-      (detail) => window.dispatchEvent(new CustomEvent("rig-job", { detail })),
-      JSON.stringify(update),
-    );
   const fail = () => {
     job.status = "failed";
     job.error = "Camera B timed out";

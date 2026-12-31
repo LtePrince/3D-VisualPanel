@@ -1,4 +1,4 @@
-import type { RigJobKind } from "./rig";
+import type { RigJobKind, RigRecordingKind } from "./rig";
 import type {
   AnalysisInputs,
   AnalysisStage,
@@ -22,7 +22,18 @@ export type Resource = {
   source_file?: string | null;
   keypoints_file?: string | null;
   mask_status?: "completed" | "partial";
-};
+} & (
+  | { camera_mode?: "single" }
+  | {
+      camera_mode: "dual";
+      kind: "video" | "photo";
+      // Invalid groups are listed with a path and error only.
+      complete?: boolean;
+      calibration_id?: string | null;
+      serial_a?: string;
+      serial_b?: string;
+    }
+);
 export type Job = {
   id: string;
   kind:
@@ -65,3 +76,6 @@ export type Job = {
 };
 export const jobActive = (job: Job) =>
   job.status === "running" || job.status === "stopping";
+
+export const isRigRecording = (kind: Job["kind"]): kind is RigRecordingKind =>
+  kind === "rig_recording" || kind === "rig_photo";

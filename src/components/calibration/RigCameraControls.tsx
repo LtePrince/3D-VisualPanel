@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { RigController } from "@/hooks/useRig";
 import styles from "./rig.module.css";
 
@@ -70,10 +71,15 @@ function CameraRoles({ cameras }: { cameras: RigController["cameras"] }) {
   );
 }
 
-export function RigCameraControls({ rig }: { rig: RigController }) {
-  const { config, setConfig } = rig;
-  const stopping = rig.active?.status === "stopping" || rig.pending === "stop";
-
+/** Calibration and recording share device selection and wired timing controls. */
+export function RigCameraFields({
+  cameras,
+  config,
+  setConfig,
+  children,
+}: Pick<RigController, "cameras" | "config" | "setConfig"> & {
+  children?: ReactNode;
+}) {
   function numberInput(
     key: keyof typeof config,
     label: string,
@@ -103,6 +109,23 @@ export function RigCameraControls({ rig }: { rig: RigController }) {
   }
 
   return (
+    <>
+      <CameraRoles cameras={cameras} />
+      {children}
+      <details>
+        <summary>Camera and sync settings</summary>
+        <fieldset disabled={cameras.locked} className={styles.fields}>
+          {numberInput("exposure_us", "Exposure / µs", 500, 30000)}
+          {numberInput("offset_us", "B delay / µs", 160, 1000)}
+        </fieldset>
+      </details>
+    </>
+  );
+}
+
+export function RigCameraControls({ rig }: { rig: RigController }) {
+  const stopping = rig.active?.status === "stopping" || rig.pending === "stop";
+  return (
     <form
       className={styles.stack}
       onSubmit={(event) => {
@@ -110,31 +133,29 @@ export function RigCameraControls({ rig }: { rig: RigController }) {
         if (rig.canStart) void rig.start();
       }}
     >
-      <CameraRoles cameras={rig.cameras} />
-      <div className={styles.buttons}>
-        <button
-          type="submit"
-          className={rig.active ? undefined : "primary-button"}
-          disabled={!rig.canStart}
-        >
-          Start camera
-        </button>
-        <button
-          type="button"
-          className={styles.stop}
-          disabled={rig.active?.status !== "running" || !!rig.pending}
-          onClick={() => void rig.stop()}
-        >
-          {stopping ? "Stopping…" : "Stop camera"}
-        </button>
-      </div>
-      <details>
-        <summary>Camera and sync settings</summary>
-        <fieldset disabled={rig.cameras.locked} className={styles.fields}>
-          {numberInput("exposure_us", "Exposure / µs", 500, 30000)}
-          {numberInput("offset_us", "B delay / µs", 160, 1000)}
-        </fieldset>
-      </details>
+      <RigCameraFields
+        cameras={rig.cameras}
+        config={rig.config}
+        setConfig={rig.setConfig}
+      >
+        <div className={styles.buttons}>
+          <button
+            type="submit"
+            className={rig.active ? undefined : "primary-button"}
+            disabled={!rig.canStart}
+          >
+            Start camera
+          </button>
+          <button
+            type="button"
+            className={styles.stop}
+            disabled={rig.active?.status !== "running" || !!rig.pending}
+            onClick={() => void rig.stop()}
+          >
+            {stopping ? "Stopping…" : "Stop camera"}
+          </button>
+        </div>
+      </RigCameraFields>
     </form>
   );
 }
