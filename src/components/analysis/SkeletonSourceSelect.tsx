@@ -49,6 +49,7 @@ export function SkeletonSourceSelect({
           )}
           {sources.map((source) => (
             <option key={source.id} value={source.id} title={source.name}>
+              {source.camera_mode === "dual" ? "DUAL · " : ""}
               {fileLabel(source.name)}
             </option>
           ))}

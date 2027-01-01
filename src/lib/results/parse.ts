@@ -1,4 +1,10 @@
-import type { Body, Frame, Point3, Recording } from "../../types/results";
+import type {
+  Body,
+  Frame,
+  Point3,
+  Recording,
+  RigKeypointSource,
+} from "../../types/results";
 import { parseFloorReference } from "../api/calibration";
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -9,6 +15,20 @@ function integer(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
     throw Error(`Invalid ${label}.`);
   return value;
+}
+export function parseRigSource(value: unknown): RigKeypointSource {
+  const { session_id, calibration_id, media_kind, reference_camera } =
+    object(value);
+  if (
+    typeof session_id !== "string" ||
+    !/^[0-9a-f]{32}$/.test(session_id) ||
+    typeof calibration_id !== "string" ||
+    !/^[0-9a-f]{32}$/.test(calibration_id) ||
+    (media_kind !== "video" && media_kind !== "photo") ||
+    reference_camera !== "a"
+  )
+    throw Error("Invalid dual-camera source or master camera.");
+  return { session_id, calibration_id, media_kind, reference_camera };
 }
 export function parseRecording(
   raw: unknown,
@@ -40,16 +60,27 @@ export function parseRecording(
   });
   if (!Array.isArray(data.frames) || !data.frames.length)
     throw Error("The result contains no frames.");
-  const kind = data.input_type === "rgbd_photo" ? "photo" : "video";
-  if (kind === "photo" && data.frames.length !== 1)
+  const rig =
+    data.camera_mode === "dual" ? parseRigSource(data.rig) : undefined;
+  // A multi-pair photo session is encoded as a recording for frame-level tools.
+  const kind =
+    rig?.media_kind ?? (data.input_type === "rgbd_photo" ? "photo" : "video");
+  if (data.input_type === "rgbd_photo" && data.frames.length !== 1)
     throw Error("A photo result must contain exactly one frame.");
   const origin = integer(object(data.frames[0]).timestamp_usec, "timestamp");
-  let previous = -1;
+  let previous = -1,
+    previousPair = 0;
   const frames = data.frames.map((value, index): Frame => {
     const f = object(value),
       timestamp = integer(f.timestamp_usec, "timestamp");
     if (timestamp < previous) throw Error("Frame timestamps must be ordered.");
     previous = timestamp;
+    const pairIndex = rig ? integer(f.pair_index, "pair index") : undefined;
+    if (pairIndex !== undefined) {
+      if (pairIndex <= previousPair)
+        throw Error("Pair indices must be positive and increasing.");
+      previousPair = pairIndex;
+    }
     if (!Array.isArray(f.bodies)) throw Error("Missing bodies array.");
     const bodies = f.bodies.map((value): Body => {
       const b = object(value),
@@ -93,7 +124,11 @@ export function parseRecording(
     if (f.num_bodies !== undefined && f.num_bodies !== bodies.length)
       throw Error("Body count does not match bodies.");
     return {
-      id: f.frame_id === undefined ? index : integer(f.frame_id, "frame ID"),
+      id:
+        f.frame_id === undefined && !rig
+          ? index
+          : integer(f.frame_id, "frame ID"),
+      pairIndex,
       timestampUs: timestamp,
       time: (timestamp - origin) / 1e6,
       status:
@@ -124,6 +159,7 @@ export function parseRecording(
     id,
     name,
     kind,
+    rig,
     jointNames: names,
     edges,
     frames,

@@ -7,6 +7,7 @@ export type SceneView = {
   zoom: number;
   panX: number;
   panY: number;
+  targetY?: number;
 };
 export const DEFAULT_VIEW: SceneView = {
   preset: "orbit",
@@ -50,7 +51,9 @@ export function projectWithDepth(
   width: number,
   height: number,
 ): Point3 {
-  const [x, y, z] = p.map((v, k) => v - SCENE_TARGET[k]);
+  const x = p[0] - SCENE_TARGET[0],
+    y = p[1] - (camera.targetY ?? SCENE_TARGET[1]),
+    z = p[2] - SCENE_TARGET[2];
   const rx = x * Math.cos(camera.yaw) + z * Math.sin(camera.yaw),
     rz = -x * Math.sin(camera.yaw) + z * Math.cos(camera.yaw);
   const ry = y * Math.cos(camera.pitch) - rz * Math.sin(camera.pitch),

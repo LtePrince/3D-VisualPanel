@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   type Dispatch,
   type SetStateAction,
@@ -61,6 +62,15 @@ export function SkeletonScene({
       (body?.confidence[i] ?? settings.minConfidence) >= settings.minConfidence,
     [body, settings.minConfidence],
   );
+  // Aim 900 mm above the rig floor so a tilted, elevated camera keeps feet
+  // in view. This stays fixed across frames and never moves the joint data.
+  const projection = useMemo(
+    () =>
+      recording.rig && floor
+        ? { ...camera, targetY: floor.heightMm - 900 }
+        : camera,
+    [camera, floor, recording.rig],
+  );
   const draw = useCallback(() => {
     const c = canvas.current,
       ctx = c?.getContext("2d");
@@ -73,7 +83,7 @@ export function SkeletonScene({
     c.height = h * ratio;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const at = (p: [number, number, number]) =>
-      project(p, camera, w, referenceHeight);
+      project(p, projection, w, referenceHeight);
     const { token, line, circle, drawGrid, drawAxes } = sceneCanvas(ctx, at);
     ctx.fillStyle = token("--scene");
     ctx.fillRect(0, 0, w, h);
@@ -110,7 +120,7 @@ export function SkeletonScene({
     ctx.font = "12px ui-monospace, monospace";
     ctx.lineWidth = 1.4;
     drawAxes([w - 62, h - 48], 200, 4);
-  }, [body, camera, floor, joint, recording.edges, settings, visible]);
+  }, [body, projection, floor, joint, recording.edges, settings, visible]);
   useEffect(() => {
     draw();
     const observer = new ResizeObserver(draw);
@@ -227,7 +237,7 @@ export function SkeletonScene({
                 if (!visible(i)) return;
                 const [x, y] = project(
                     p,
-                    camera,
+                    projection,
                     rect.width,
                     projectionHeight(e.currentTarget),
                   ),

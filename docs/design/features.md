@@ -45,9 +45,9 @@ The keypoint, skeleton and analysis views each use one input at a time. Both key
 
 - Choose **Single** or **Dual** before entering a capture name. Choose **Video** or **Photo** to set the schedule. Preserve separate stream settings for each camera mode and validate depth/FPS combinations. Show **Destination** at the bottom right.
 - In dual mode, prefer the newest calibrated pair of connected devices for the initial role assignment. Support manual selection and swapping with distinct serial numbers. Display paired RGB, corrected skew and synchronized counts. A video saves two MKVs plus a pair index. Interval photography saves complete A/B photo groups. **Jobs** shows the output path and matching calibration ID when available. Photo pairs stay separate from board sequences.
-- **Resources** groups each dual session into one **DUAL** entry under RGBD videos or RGBD photos. Users can hide, restore, download or delete the entire group. Single-camera input selectors exclude dual sessions.
+- **Resources** groups each dual session into one **DUAL** entry under RGBD videos or RGBD photos. Users can hide, restore, download or delete the entire group. Back analysis accepts single-camera inputs only.
 - Preview RGB during acquisition. After a single-camera photo sequence, show its last saved RGB image until the backend preview deadline. Missing/stale frames clear the preview.
-- Select Photo/Video on RGBD inference. Upload one complete photo folder or MKV, or select a valid existing resource. Photo inference processes one frame; transfer percentages and inference capture counts remain separate.
+- Select Photo/Video on RGBD inference. Upload one complete photo folder or MKV, or select an existing resource. Single-camera photo inference processes one frame. A calibrated **DUAL** session runs both K4ABT trackers and associates people automatically. **Capture limit** counts synchronized video pairs. Dual photos include every saved pair. PDSE publishes one fused JSON and separate A and B mask groups.
 - Show task progress through shared job SSE, with snapshots on entry, reconnect, completion, and explicit actions rather than fixed job polling. Recording, photography, inference, calibration, SKEL fitting and surface analysis share one active job slot on PDSE.
 
 ### 3.2 Current Floor Calibration
@@ -117,7 +117,9 @@ Current playback follows keypoint capture timestamps. Photo analysis checks orig
 
 Current Keypoints display provides timestamp-based video-result playback and static photo-result inspection, body/joint selection, confidence/validity, orbit/pan/zoom, front/side/top presets, JSON export, and viewport PNG export. Missing-body frames clear the skeleton. Recording metadata and capture details occupy separate columns. Photo metadata appears once in the right-hand **Current photo** section.
 
-Prefer the floor reference embedded in the loaded JSON; otherwise use the newest saved accepted reference with a labelled pose-match warning. Drawing, picking, and Inspector coordinates use the same floor-aligned rotation with +Y opposite `n`, the camera origin retained, and the grid centered at rotated `p` at Y=`d` for a unit normal. Without a reference, retain depth-camera coordinates and the explicitly uncalibrated Y=1200 mm grid. Export preserves the original model positions and embedded reference.
+Dual results use the same file list, viewport and controls. For a photo sequence, select a synchronized pair in the file list. The inspector shows the original A frame ID. Fused joints are stored in camera A’s depth coordinates. The preview keeps camera A at the origin and uses the original axes when the file has no floor reference.
+
+For both modes, align the preview to the `floor_calibration` embedded in the loaded JSON. Only single-camera results without an embedded reference use the latest accepted calibration with a pose-match warning. Drawing, picking and Inspector coordinates use the same floor-aligned rotation with +Y opposite `n`, the camera origin retained, and the grid centered at rotated `p` at Y=`d` for a unit normal. Without a reference, retain depth-camera coordinates and the explicitly uncalibrated Y=1200 mm grid. Export preserves the original model positions and embedded reference.
 
 **Skeleton display** (`/skeleton-display`) requests a single-frame SKEL fit from PDSE using a saved `pdse.keypoints.v1` file with confidence and validity for all 32 K4ABT joints. A new fit requires CUDA on PDSE. Select a photo or pause a recording. Choose a person if the frame contains several, then select an available model version and gender template.
 
@@ -236,7 +238,7 @@ The frontend and detection system are maintained in separate repositories and ca
 The current workflows meet the following functional scope:
 
 - Resource discovery, hiding/references, complete photo/masks transfer, exact-path deletion confirmation, and settings persistence preserve the frontend/backend ownership boundary.
-- Video keypoint playback and static photo inspection preserve timestamps, topology, bodies, quality, no-body states, common scale, view state, and original JSON export. Embedded floor references override the latest fallback; display transforms do not rewrite results.
+- Video keypoint playback and static photo inspection preserve timestamps, topology, bodies, quality, no-body states, common scale, view state, and original JSON export. Only single-camera results can fall back to a saved floor reference. Display transforms preserve the original result.
 - Single-frame SKEL fitting supports cancellation and reopening saved results. Changing the input or encountering a failed snapshot must never display another person's joints or RGB as the selected fit.
 - Video recording and interval photography share RGB preview and expose correct stop/save behavior, photo counts, stale-frame cleanup, and task errors.
 - Photo/MKV inference separates transfer progress from processed captures, exposes CPU/CUDA choices and cancellation, and refreshes resources after completion.

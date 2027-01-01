@@ -1,5 +1,5 @@
 "use client";
-import type { Resource } from "@/types/resources";
+import { isDualSession, type Resource } from "@/types/resources";
 import type { Settings } from "@/types/results";
 import { fileSize } from "@/lib/resources";
 import { resourceFileUrl } from "@/lib/api/client";
@@ -47,7 +47,12 @@ export function ResourceList({
             <div className="resource-card-title">
               <span className="chip">{resourceLabels[item.kind]}</span>
               {item.camera_mode === "dual" && (
-                <span className="chip">DUAL</span>
+                <span className="chip">
+                  DUAL
+                  {item.kind === "masks" && item.camera
+                    ? ` · ${item.camera.toUpperCase()}`
+                    : ""}
+                </span>
               )}
               <h2>{item.name}</h2>
               {hidden.includes(item.id) && (
@@ -55,7 +60,7 @@ export function ResourceList({
               )}
               {item.external && <span className="chip">REFERENCE</span>}
               {(item.mask_status === "partial" ||
-                (item.camera_mode === "dual" && item.complete === false)) && (
+                (isDualSession(item) && item.complete === false)) && (
                 <span className="chip">PARTIAL</span>
               )}
             </div>
@@ -65,7 +70,7 @@ export function ResourceList({
               {new Date(item.modified * 1000).toLocaleString()}
               {frameCount(item)}
             </p>
-            {item.camera_mode === "dual" && item.valid && (
+            {isDualSession(item) && item.valid && (
               <p className="hint resource-cameras">
                 <span>A · {item.serial_a}</span>
                 <span>B · {item.serial_b}</span>
@@ -79,12 +84,12 @@ export function ResourceList({
             {!item.valid && <p className="error-text">{item.error}</p>}
           </div>
           <div className="resource-card-controls">
-            {(item.camera_mode !== "dual" || item.valid) && (
+            {(!isDualSession(item) || item.valid) && (
               <a
                 className="button-link"
                 href={resourceFileUrl(settings, item.path)}
               >
-                {item.camera_mode === "dual" ? "Download ZIP" : "Download"}
+                {isDualSession(item) ? "Download ZIP" : "Download"}
               </a>
             )}
             {hidden.includes(item.id) && (

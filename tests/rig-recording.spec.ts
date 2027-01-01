@@ -52,7 +52,7 @@ async function recording(page: Page) {
       jobs.unshift({
         id,
         directory,
-        filename: input.name,
+        filename: `${input.name}_dual_${input.color}_${input.depth}${photo ? "" : `_${input.fps}fps`}-${id.slice(0, 8)}`,
         created: 170,
         kind: photo ? "rig_photo" : "rig_recording",
         status: "running",
@@ -219,6 +219,7 @@ test("dual recording follows calibrated serials after USB reordering, previews b
     .getByRole("button", { name: "Stop & save recording" })
     .click();
   await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  const folder = "standing_dual_1080p_NFOV_UNBINNED_15fps-77777777";
   await update({
     status: "completed",
     output_id: id,
@@ -227,7 +228,7 @@ test("dual recording follows calibrated serials after USB reordering, previews b
   await expect(start).toBeEnabled();
   await expect(images).toHaveCount(0);
   await expect(
-    page.getByText(`${directory}/videos/${id}/`, { exact: true }),
+    page.getByText(`${directory}/videos/${folder}/`, { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByText(`Calibration ${calibrationId}`, { exact: false }),
@@ -283,7 +284,10 @@ test("paired photos use the chosen roles, interval and pair count without creati
   await update({ status: "completed", output_id: id, captures_read: 4 });
   await expect(images).toHaveCount(0);
   await expect(
-    page.getByText(`${directory}/photos/${id}/`, { exact: true }),
+    page.getByText(
+      `${directory}/photos/sample_dual_1080p_NFOV_UNBINNED-77777777/`,
+      { exact: true },
+    ),
   ).toBeVisible();
   await expect(page.locator(".job-card")).toContainText(
     /No matching calibration/i,
@@ -325,7 +329,10 @@ test("missing or duplicate cameras block dual recording, failure releases the fo
   await expect(start).toBeEnabled();
   await expect(images).toHaveCount(0);
   await expect(
-    page.getByText(`${directory}/videos/${id}/`, { exact: true }),
+    page.getByText(
+      `${directory}/videos/femto-bolt_dual_1080p_NFOV_UNBINNED_15fps-77777777/`,
+      { exact: true },
+    ),
   ).toHaveCount(0);
   expect(state.posts).toHaveLength(1);
 });
@@ -348,7 +355,8 @@ test("reloading reconnects to an active dual photo job and stopping retains its 
   await expect(images).toHaveCount(2);
   await expect(dual).toBeChecked();
   await expect(page.getByRole("switch", { name: "Photo mode" })).toBeChecked();
-  await expect(page.getByLabel("Photo name")).toHaveValue("resume-me");
+  const folder = "resume-me_dual_1080p_NFOV_UNBINNED-77777777";
+  await expect(page.getByLabel("Photo name")).toHaveValue(folder);
   await expect(page.getByLabel("Capture interval")).toHaveValue("2");
   await expect(page.getByLabel("Photo count")).toHaveValue("6");
   for (const { serial_number } of state.devices)
@@ -362,7 +370,7 @@ test("reloading reconnects to an active dual photo job and stopping retains its 
   await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
   await update({ status: "cancelled", output_id: id });
   await expect(
-    page.getByText(`${directory}/photos/${id}/`, { exact: true }),
+    page.getByText(`${directory}/photos/${folder}/`, { exact: true }),
   ).toBeVisible();
   await expect(images).toHaveCount(0);
   expect(state.stops).toBe(1);

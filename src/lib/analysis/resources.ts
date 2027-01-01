@@ -27,6 +27,7 @@ export function matchAnalysisResources(
       (resource) =>
         resource.valid &&
         resource.kind === "json" &&
+        resource.camera_mode !== "dual" &&
         belongs(resource) &&
         (resource.name.startsWith(stem + "-keypoints-") ||
           (!!resource.source_file &&
@@ -39,6 +40,7 @@ export function matchAnalysisResources(
         (resource) =>
           resource.valid &&
           resource.kind === "masks" &&
+          resource.camera_mode !== "dual" &&
           belongs(resource) &&
           resource.name.startsWith(stem + "-masks-"),
       )

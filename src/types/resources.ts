@@ -1,4 +1,5 @@
 import type { RigJobKind, RigRecordingKind } from "./rig";
+import type { RigKeypointSource } from "./results";
 import type {
   AnalysisInputs,
   AnalysisStage,
@@ -24,16 +25,27 @@ export type Resource = {
   mask_status?: "completed" | "partial";
 } & (
   | { camera_mode?: "single" }
+  | { camera_mode: "dual"; kind: "json"; rig: RigKeypointSource }
+  | { camera_mode: "dual"; kind: "masks"; camera: "a" | "b" }
   | {
       camera_mode: "dual";
       kind: "video" | "photo";
       // Invalid groups are listed with a path and error only.
+      session_id?: string;
       complete?: boolean;
       calibration_id?: string | null;
       serial_a?: string;
       serial_b?: string;
     }
 );
+export function isDualSession(
+  item: Resource,
+): item is Extract<Resource, { camera_mode: "dual"; kind: "photo" | "video" }> {
+  return (
+    item.camera_mode === "dual" &&
+    (item.kind === "photo" || item.kind === "video")
+  );
+}
 export type Job = {
   id: string;
   kind:
@@ -49,6 +61,7 @@ export type Job = {
   source_id: string | null;
   output_id: string | null;
   captures_read: number;
+  camera_mode?: "single" | "dual";
   elapsed_seconds: number;
   error: string | null;
   filename: string;

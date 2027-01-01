@@ -9,16 +9,24 @@ export type Body = {
 };
 export type Frame = {
   id: number;
+  pairIndex?: number;
   timestampUs: number;
   time: number;
   status: string;
   bodies: Body[];
+};
+export type RigKeypointSource = {
+  session_id: string;
+  calibration_id: string;
+  media_kind: "photo" | "video";
+  reference_camera: "a";
 };
 export type Recording = {
   id: string;
   sha256?: string | null;
   name: string;
   kind: "video" | "photo";
+  rig?: RigKeypointSource;
   jointNames: string[];
   edges: [number, number][];
   frames: Frame[];

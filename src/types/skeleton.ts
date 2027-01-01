@@ -1,5 +1,5 @@
 import type { FloorReference } from "./calibration";
-import type { Point3 } from "./results";
+import type { Point3, RigKeypointSource } from "./results";
 
 export type SkeletonTemplate = {
   version: "1.1.1" | "3.0.2";
@@ -143,6 +143,9 @@ export type SkeletonFit = (LegacyFit | SkeletonFitV2) & {
     source_file: string;
     camera_calibration_id?: string | null;
     input_type: "rgbd_photo" | "rgbd_recording";
+    camera_mode?: "single" | "dual";
+    rig?: RigKeypointSource;
+    pair_index?: number;
     status?: string;
     skeleton_definition: "k4abt-32-v1.1";
   };

@@ -1,4 +1,4 @@
-import type { Resource } from "@/types/resources";
+import { isDualSession, type Resource } from "../../types/resources";
 import type { Recording } from "@/types/results";
 import type {
   JointResidual,
@@ -10,6 +10,7 @@ import type {
   SkeletonTemplate,
 } from "@/types/skeleton";
 import { parseFloorReference } from "../api/calibration";
+import { parseRigSource } from "./parse";
 
 const HEAD_MAPPING = "k4abt32-skel24.v3";
 
@@ -99,11 +100,22 @@ export function resolveRgbSource(
     return null;
 
   // A host and a container can mount the same media at different paths.
+  const rig = fit ? fit.input.rig : recording?.rig;
   const kind = input_type === "rgbd_photo" ? "photo" : "video";
-  let item = media.find((r) => r.kind === kind && r.path === source_file);
+  const compatible = media.filter((item) => {
+    if (rig)
+      return (
+        isDualSession(item) &&
+        item.kind === rig.media_kind &&
+        item.session_id === rig.session_id &&
+        item.calibration_id === rig.calibration_id
+      );
+    return item.camera_mode !== "dual" && item.kind === kind;
+  });
+  let item = compatible.find((r) => r.path === source_file);
   if (!item) {
     const name = source_file.split(/[\\/]/).pop();
-    const matches = media.filter((r) => r.kind === kind && r.name === name);
+    const matches = compatible.filter((r) => r.name === name);
     if (matches.length !== 1) return null;
     item = matches[0];
   }
@@ -432,6 +444,15 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
   )
     throw Error("Invalid SKEL result, camera coordinates or mesh references.");
   const { input, model, parameters, optimization } = fit;
+  if (input?.camera_mode === "dual") {
+    parseRigSource(input.rig);
+    if (
+      !Number.isSafeInteger(input.pair_index) ||
+      !input.pair_index ||
+      input.pair_index < 1
+    )
+      throw Error("Invalid dual-camera pair index.");
+  }
   if (
     input?.schema_version !== "pdse.keypoints.v1" ||
     input.skeleton_definition !== "k4abt-32-v1.1" ||

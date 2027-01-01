@@ -33,15 +33,14 @@ function Workbench() {
     setJoint,
     detected,
     floorReferences,
+    keypointFloor,
     files,
     display,
     error,
     refresh,
   } = state;
   const body = frame?.bodies[Math.min(bodyIndex, frame.bodies.length - 1)];
-  const floorReference =
-    recording?.floorCalibration ?? floorReferences.items[0] ?? null;
-  const { floor, displayBody } = useDisplayFrame(body, floorReference);
+  const { floor, displayBody } = useDisplayFrame(body, keypointFloor);
   return (
     <main className="workspace">
       <PageHeading
@@ -119,7 +118,7 @@ function Workbench() {
             recording={recording}
             frame={frame}
             body={displayBody}
-            floorReference={floorReference}
+            floorReference={keypointFloor}
             floorSource={recording.floorCalibration ? "result" : "latest"}
             floorError={floorReferences.error}
             floorLoading={floorReferences.loading}

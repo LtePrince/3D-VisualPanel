@@ -18,7 +18,9 @@ export function Timeline({
   setSpeed: (speed: number) => void;
 }) {
   const frame = recording.frames[index],
-    duration = recording.frames.at(-1)!.time;
+    duration = recording.frames.at(-1)!.time,
+    video = recording.kind === "video";
+  if (!video && recording.frames.length === 1) return null;
   return (
     <section
       className="timeline"
@@ -26,7 +28,7 @@ export function Timeline({
       aria-label="Playback controls"
     >
       <div className="timeline-header">
-        <span className="eyebrow">PLAYBACK</span>
+        <span className="eyebrow">{video ? "PLAYBACK" : "PHOTO PAIRS"}</span>
         <span className="mono">
           {frame.time.toFixed(2)}{" "}
           <span className="muted">/ {duration.toFixed(2)} s</span>
@@ -51,13 +53,15 @@ export function Timeline({
           >
             ←
           </button>
-          <button
-            className="play-button"
-            onClick={toggle}
-            aria-label={playing ? "Pause playback" : "Play recording"}
-          >
-            {playing ? "Ⅱ Pause" : "▶ Play"}
-          </button>
+          {video && (
+            <button
+              className="play-button"
+              onClick={toggle}
+              aria-label={playing ? "Pause playback" : "Play recording"}
+            >
+              {playing ? "Ⅱ Pause" : "▶ Play"}
+            </button>
+          )}
           <button
             onClick={() => seek(index + 1)}
             disabled={index === recording.frames.length - 1}
@@ -70,19 +74,21 @@ export function Timeline({
           FRAME {index + 1}{" "}
           <span className="muted">/ {recording.frames.length}</span>
         </span>
-        <label className="speed-control">
-          <span className="sr-only">Playback speed</span>
-          <select
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-          >
-            {[0.25, 0.5, 1, 1.5, 2].map((n) => (
-              <option key={n} value={n}>
-                {n}×
-              </option>
-            ))}
-          </select>
-        </label>
+        {video && (
+          <label className="speed-control">
+            <span className="sr-only">Playback speed</span>
+            <select
+              value={speed}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+            >
+              {[0.25, 0.5, 1, 1.5, 2].map((n) => (
+                <option key={n} value={n}>
+                  {n}×
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
     </section>
   );

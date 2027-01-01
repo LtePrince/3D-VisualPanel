@@ -167,9 +167,11 @@ export function JointInspector({
           </>
         ) : (
           <p className="hint" data-testid="skeleton-floor-source">
-            {floorLoading
-              ? "Loading floor reference…"
-              : floorError || "No saved floor calibration."}
+            {recording.rig
+              ? "Camera A depth coordinates."
+              : floorLoading
+                ? "Loading floor reference…"
+                : floorError || "No saved floor calibration."}
           </p>
         )}
       </section>

@@ -3,6 +3,73 @@ import Link from "next/link";
 import type { KeypointSourceState } from "@/hooks/useKeypointSources";
 import { downloadResult } from "@/lib/export/download";
 
+function captureSummary(
+  dual: boolean,
+  kind: "video" | "photo",
+  count?: number,
+) {
+  if (dual) return `DUAL · ${count ?? "?"} ${count === 1 ? "pair" : "pairs"}`;
+  return kind === "photo" ? "1 photo" : `${count ?? "?"} captures`;
+}
+
+function SourceRows({
+  files,
+  item,
+  number,
+  dual,
+  count,
+  suffix,
+  open,
+  remove,
+}: {
+  files: KeypointSourceState["files"];
+  item: { id: string; name: string };
+  number?: number;
+  dual: boolean;
+  count?: number;
+  suffix: string;
+  open: () => void;
+  remove: () => void;
+}) {
+  const { active, photoPairs, frameIndex, selectPhoto, viewKind } = files;
+  // Show a loaded burst in the existing file list. Removing it still hides one JSON.
+  const pairs = item.id === active ? photoPairs : null;
+  return (pairs ?? [null]).map((frame, index) => {
+    const selected = item.id === active && (!frame || index === frameIndex);
+    return (
+      <div className="source-row" key={index}>
+        <button
+          className={`source-item ${selected ? "selected" : ""}`}
+          aria-pressed={selected}
+          onClick={frame ? () => selectPhoto(index) : open}
+        >
+          <span className={number ? "source-index mono" : "source-index"}>
+            {number ? String(number).padStart(2, "0") : "L"}
+          </span>
+          <span>
+            <strong>{item.name}</strong>
+            <small>
+              {frame
+                ? `DUAL · Pair ${frame.pairIndex} · Frame ${frame.id}`
+                : captureSummary(dual, viewKind, count)}
+              {suffix}
+            </small>
+          </span>
+        </button>
+        {index === 0 && (
+          <button
+            className="source-hide"
+            aria-label={`Remove ${item.name} from list`}
+            onClick={remove}
+          >
+            ×
+          </button>
+        )}
+      </div>
+    );
+  });
+}
+
 export function SourceKindSwitch({
   files,
 }: {
@@ -34,7 +101,6 @@ export function KeypointSources({
     directory,
     loading,
     viewKind,
-    active,
     sources,
     local,
     opening,
@@ -89,60 +155,29 @@ export function KeypointSources({
         </details>
         <div className="source-list" aria-label="Loaded results">
           {sources.map((item, i) => (
-            <div className="source-row" key={item.id}>
-              <button
-                className={`source-item ${active === item.id ? "selected" : ""}`}
-                aria-pressed={active === item.id}
-                onClick={() => void openResource(item)}
-              >
-                <span className="source-index mono">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {viewKind === "photo"
-                      ? "1 photo"
-                      : `${item.frames ?? "?"} captures`}
-                    {item.external ? " · reference" : ""}
-                  </small>
-                </span>
-              </button>
-              <button
-                className="source-hide"
-                aria-label={`Remove ${item.name} from list`}
-                onClick={() => hide(item.id)}
-              >
-                ×
-              </button>
-            </div>
+            <SourceRows
+              key={item.id}
+              files={files}
+              item={item}
+              number={i + 1}
+              dual={item.camera_mode === "dual"}
+              count={item.frames}
+              suffix={item.external ? " · reference" : ""}
+              open={() => void openResource(item)}
+              remove={() => hide(item.id)}
+            />
           ))}
           {local.map((item) => (
-            <div key={item.id} className="source-row">
-              <button
-                className={`source-item ${active === item.id ? "selected" : ""}`}
-                aria-pressed={active === item.id}
-                onClick={() => activate(item)}
-              >
-                <span className="source-index">L</span>
-                <span>
-                  <strong>{item.name}</strong>
-                  <small>
-                    {viewKind === "photo"
-                      ? "1 photo"
-                      : `${item.frames.length} captures`}{" "}
-                    · local
-                  </small>
-                </span>
-              </button>
-              <button
-                className="source-hide"
-                aria-label={`Remove ${item.name} from list`}
-                onClick={() => removeLoaded(item.id)}
-              >
-                ×
-              </button>
-            </div>
+            <SourceRows
+              key={item.id}
+              files={files}
+              item={item}
+              dual={!!item.rig}
+              count={item.frames.length}
+              suffix=" · local"
+              open={() => activate(item)}
+              remove={() => removeLoaded(item.id)}
+            />
           ))}
         </div>
         {loading && <p className="hint">Loading resource directory…</p>}

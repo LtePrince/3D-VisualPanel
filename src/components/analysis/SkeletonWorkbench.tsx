@@ -51,7 +51,7 @@ function Workbench() {
     error,
     refresh,
   } = state;
-  const { sources, active, viewKind, directory } = files;
+  const { sources, active, directory } = files;
   const [fitJoint, setFitJoint] = useState<JointSelection | null>(null);
   const [layerSelection, setLayers] = useState<SkeletonLayers>();
   const layers: SkeletonLayers = layerSelection ?? {
@@ -108,10 +108,12 @@ function Workbench() {
       ? currentName
       : "PELVIS",
   };
-  const floorReference =
-    (fit ? fit.floor_calibration : recording?.floorCalibration) ??
-    floorReferences.items[0] ??
-    null;
+  const floorReference = fit
+    ? (fit.floor_calibration ??
+      (fit.input.camera_mode === "dual"
+        ? null
+        : (floorReferences.items[0] ?? null)))
+    : state.keypointFloor;
   const { floor, displayBody } = useDisplayFrame(body, floorReference);
   function resetSelection(bodyId: number | null = null) {
     fitState.close();
@@ -209,7 +211,7 @@ function Workbench() {
           {(fit || (recording && !standalone)) && (
             <SkeletonRgbPreview source={rgbSource} playing={playback.playing} />
           )}
-          {recording && !standalone && viewKind === "video" && (
+          {recording && !standalone && (
             <Timeline
               recording={recording}
               index={frameIndex}

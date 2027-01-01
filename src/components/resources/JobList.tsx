@@ -9,7 +9,7 @@ import Link from "next/link";
 function progress(job: Job) {
   switch (job.kind) {
     case "inference":
-      return ` · ${job.captures_read} captures processed`;
+      return ` · ${job.captures_read} ${job.camera_mode === "dual" ? "pairs" : "captures"} processed`;
     case "photo":
       return ` · ${job.captures_read}/${job.photo_count ?? 1} photos captured`;
     case "rig_photo":
@@ -53,7 +53,7 @@ function JobResult({ job }: { job: Job }) {
     return (
       <div className="hint">
         <code className="resource-path">
-          {job.directory}/{RIG_DESTINATIONS[job.kind]}/{job.output_id}/
+          {job.directory}/{RIG_DESTINATIONS[job.kind]}/{job.filename}/
         </code>
         {job.calibration_id
           ? `Calibration ${job.calibration_id}`

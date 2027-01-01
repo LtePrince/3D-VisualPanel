@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
 import { deleteResource } from "@/lib/api/client";
-import type { Resource } from "@/types/resources";
+import { isDualSession, type Resource } from "@/types/resources";
 import type { Settings } from "@/types/results";
 
 function deletionDetails(item: Resource) {
-  if (item.camera_mode === "dual") {
+  if (isDualSession(item)) {
     if (!item.valid || !item.serial_a || !item.serial_b) return null;
     const media =
       item.kind === "video"
@@ -100,7 +100,7 @@ export function ResourceActions({
           <strong>{deletion.title}</strong>
           <code>{item.path}</code>
           <p>
-            This deletes {item.camera_mode === "dual" ? "" : "the actual "}
+            This deletes {isDualSession(item) ? "" : "the actual "}
             {item.external ? "referenced " : ""}
             {deletion.contents}. It cannot be undone.
           </p>

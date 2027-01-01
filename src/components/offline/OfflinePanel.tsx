@@ -8,7 +8,7 @@ import { startInference } from "@/lib/api/jobs";
 import { UploadInput } from "@/components/resources/UploadInput";
 import { JobList } from "@/components/resources/JobList";
 import { PageHeading } from "@/components/layout/PageHeading";
-import { jobActive } from "@/types/resources";
+import { isDualSession, jobActive } from "@/types/resources";
 import type { Settings } from "@/types/results";
 export function OfflinePanel() {
   const { settings, ready } = useSettings();
@@ -49,21 +49,22 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
       }
     },
   );
-  const files = library.singleCameraMedia.filter((r) => r.kind === inputKind),
-    path = files.some((file) => file.path === selected)
-      ? selected
-      : files[0]?.path || "";
+  const files = library.media.filter((r) => r.kind === inputKind),
+    source = files.find((file) => file.path === selected) ?? files[0],
+    path = source?.path ?? "",
+    dual = source && isDualSession(source),
+    missingCalibration = dual && !source.calibration_id;
   async function analyze(e: React.FormEvent) {
     e.preventDefault();
+    if (!path || missingCalibration) return;
     setSubmitting(true);
     setError("");
     try {
       const job = await startInference(defaults, {
         path,
-        inputKind,
         device,
         gpu,
-        limit,
+        limit: inputKind === "video" ? limit : dual ? 0 : 1,
         timeout,
       });
       tasks.update(job);
@@ -135,6 +136,7 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
               <option value="">Select a {inputKind}</option>
               {files.map((r) => (
                 <option key={r.id} value={r.path}>
+                  {isDualSession(r) ? "DUAL · " : ""}
                   {r.name}
                 </option>
               ))}
@@ -188,13 +190,15 @@ function OfflineForm({ defaults }: { defaults: Settings }) {
           </label>
         </div>
         <p className="hint section-note">
-          Results are saved to {library.directory || defaults.resourceDir}
-          /json/. Files are never overwritten.
+          {missingCalibration
+            ? "No matching calibration. Dual-camera fusion requires calibrated cameras."
+            : `Results are saved to ${library.directory || defaults.resourceDir}/json/. Files are never overwritten.`}
         </p>
         <button
           className="primary-button"
           disabled={
             !path ||
+            missingCalibration ||
             submitting ||
             progress !== null ||
             tasks.jobs.some(jobActive)

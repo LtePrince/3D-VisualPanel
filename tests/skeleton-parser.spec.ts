@@ -250,6 +250,108 @@ test("RGB matches a real capture without requiring a body or fingerprint", () =>
   assert.equal(resolveRgbSource([media], null, legacy, 0), null);
 });
 
+test("dual snapshots and keypoints use the master frame of the matching session", () => {
+  const folder = "standing_dual_1080p_NFOV_UNBINNED-dddddddd";
+  const rig = {
+    session_id: "d".repeat(32),
+    media_kind: "photo",
+    calibration_id: "c".repeat(32),
+    reference_camera: "a",
+  } as const;
+  const data = {
+    ...recording,
+    camera_mode: "dual",
+    source_file: `/workspace/photos/${folder}`,
+    rig,
+    calibration: { id: "a".repeat(64) },
+    frames: recording.frames.map((frame, index) => ({
+      ...frame,
+      pair_index: index + 1,
+    })),
+  };
+  const parsed = {
+    ...parseRecording(data, source.name, source.id),
+    sha256: capture.keypoints_sha256,
+  };
+  assert.equal(parsed.kind, "photo");
+  assert.equal(parsed.frames[1].pairIndex, 2);
+  assert.deepEqual(getSkeletonSelection(parsed, 1, source, 0), {
+    path: source.path,
+    ...capture,
+  });
+  const media: Resource = {
+    ...source,
+    kind: "photo",
+    camera_mode: "dual",
+    session_id: rig.session_id,
+    calibration_id: rig.calibration_id,
+    name: folder,
+    path: `/lib/photos/${folder}`,
+  };
+  const expected = {
+    path: media.path,
+    frame_id: capture.frame_id,
+    timestamp_usec: capture.timestamp_usec,
+    camera_calibration_id: data.calibration.id,
+  };
+  assert.deepEqual(resolveRgbSource([media], null, parsed, 1), expected);
+  assert.equal(
+    resolveRgbSource([{ ...media, session_id: undefined }], null, parsed, 1),
+    null,
+  );
+  const other = folder.replace("standing", "walking");
+  assert.equal(
+    resolveRgbSource(
+      [{ ...media, name: other, path: `/lib/photos/${other}` }],
+      null,
+      parsed,
+      1,
+    ),
+    null,
+  );
+  const fit = manifest();
+  Object.assign(fit.input, {
+    camera_mode: "dual",
+    rig,
+    pair_index: 2,
+    source_file: data.source_file,
+    camera_calibration_id: data.calibration.id,
+  });
+  assert.deepEqual(
+    resolveRgbSource([media], parseSkeletonFit(fit, run), null, 0),
+    expected,
+  );
+  assert.equal(
+    resolveRgbSource([{ ...media, calibration_id: null }], null, parsed, 1),
+    null,
+  );
+  assert.equal(
+    resolveRgbSource(
+      [{ ...media, session_id: "9".repeat(32), path: data.source_file }],
+      null,
+      parsed,
+      1,
+    ),
+    null,
+  );
+  assert.throws(() =>
+    parseRecording(
+      { ...data, rig: { ...rig, reference_camera: "b" } },
+      "invalid",
+      "1",
+    ),
+  );
+  assert.throws(() =>
+    parseRecording(
+      { ...data, frames: [data.frames[0], data.frames[0]] },
+      "invalid",
+      "1",
+    ),
+  );
+  fit.input.pair_index = 0;
+  assert.throws(() => parseSkeletonFit(fit, run));
+});
+
 test("SKEL history requires complete, distinct runs and immutable source identity", () => {
   const extended = { ...run, constraint_count: 13 };
   assert.deepEqual(parseSkeletonRuns({ items: [extended] }), [extended]);

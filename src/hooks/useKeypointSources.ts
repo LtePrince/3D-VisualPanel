@@ -95,7 +95,11 @@ export function useKeypointSources({
       item.kind === "json" &&
       item.valid &&
       (recordings.find((r) => r.id === item.id)?.kind ??
-        (item.input_type === "rgbd_photo" ? "photo" : "video")) === viewKind,
+        (item.camera_mode === "dual"
+          ? item.rig.media_kind
+          : item.input_type === "rgbd_photo"
+            ? "photo"
+            : "video")) === viewKind,
   );
   const firstPath = sources[0]?.path,
     firstId = sources[0]?.id,
@@ -190,7 +194,9 @@ export function useKeypointSources({
     for (const file of Array.from(files)) {
       try {
         if (file.size > 50 * 1024 * 1024)
-          throw Error("JSON exceeds the 50 MB viewer limit.");
+          throw Error(
+            "JSON exceeds the 50 MB viewer limit. For videos, rerun inference with fewer captures or pairs.",
+          );
         const content = await file.text();
         if (signal.aborted) return;
         accepted.push(
@@ -248,10 +254,9 @@ export function useKeypointSources({
       setActiveIds((current) => ({ ...current, [viewKind]: "" }));
     }
   }
-  const frameIndex =
-    recording && viewKind === "video"
-      ? Math.min(playback.index, recording.frames.length - 1)
-      : 0;
+  const frameIndex = recording
+    ? Math.min(playback.index, recording.frames.length - 1)
+    : 0;
   const frame = recording?.frames[frameIndex];
 
   const local = modeRecordings.filter((r) => r.id.startsWith("local-"));
@@ -264,6 +269,10 @@ export function useKeypointSources({
   return {
     settings,
     floorReferences,
+    // A dual session can only use the floor measured for its own camera A.
+    keypointFloor:
+      recording?.floorCalibration ??
+      (recording?.rig ? null : (floorReferences.items[0] ?? null)),
     recording,
     frame,
     frameIndex,
@@ -283,8 +292,18 @@ export function useKeypointSources({
       viewKind,
       switchKind,
       active,
+      photoPairs:
+        recording?.rig && viewKind === "photo" && recording.frames.length > 1
+          ? recording.frames
+          : null,
+      frameIndex,
+      selectPhoto: (index: number) => {
+        cancelSelection();
+        onSourceChange();
+        playback.seek(index);
+      },
       sources,
-      media: library.singleCameraMedia,
+      media: library.media,
       local,
       opening,
       path,

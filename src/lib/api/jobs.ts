@@ -18,7 +18,6 @@ export function startCapture(settings: Settings, { kind, ...input }: Capture) {
 
 type Inference = {
   path: string;
-  inputKind: "photo" | "video";
   device: Settings["device"];
   gpu: number;
   limit: number;
@@ -27,7 +26,7 @@ type Inference = {
 
 export function startInference(
   settings: Settings,
-  { path, inputKind, device, gpu, limit, timeout }: Inference,
+  { path, device, gpu, limit, timeout }: Inference,
 ) {
   return api<Job>(settings, "/jobs/inference", {
     method: "POST",
@@ -35,7 +34,7 @@ export function startInference(
       path,
       device,
       gpu_index: gpu,
-      max_frames: inputKind === "photo" ? 1 : limit,
+      max_frames: limit,
       timeout_ms: timeout,
     }),
   });

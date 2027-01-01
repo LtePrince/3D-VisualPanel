@@ -1595,14 +1595,18 @@ test("photo resources hide locally and delete the exact group after confirmation
   expect(state.items.some((item) => item.kind === "video")).toBe(true);
 });
 
-function dualSession(kind: "video" | "photo") {
+function dualSession(
+  kind: "video" | "photo",
+  digit = kind === "video" ? "7" : "8",
+) {
   const video = kind === "video";
-  const key = (video ? "7" : "8").repeat(32);
+  const key = digit.repeat(32);
+  const filename = `standing_dual_1080p_NFOV_UNBINNED${video ? "_15fps" : ""}-${key.slice(0, 8)}`;
   return {
-    ...resource(key.slice(0, 24), key, kind),
+    ...resource(key.slice(0, 24), filename, kind),
     kind,
-    name: video ? "dual walk" : "dual poses",
     camera_mode: "dual",
+    session_id: key,
     serial_a: primary.serial_number,
     serial_b: secondary.serial_number,
     frames: video ? 150 : 3,
@@ -1686,26 +1690,248 @@ for (const kind of ["video", "photo"] as const) {
   });
 }
 
-test("dual sessions stay out of single-camera inference and analysis pickers", async ({
+test("dual mask resources retain per-camera download and deletion controls", async ({
+  page,
+}) => {
+  const state = await mockPDSE(page);
+  for (const camera of ["a", "b"]) {
+    const masks = {
+      ...resource(camera, `test-masks-${camera}`, "masks"),
+      camera_mode: "dual",
+      camera,
+    };
+    state.items.push(masks);
+  }
+  await page.goto("/resources");
+  await page.getByLabel("File type").selectOption("masks");
+  for (const camera of ["A", "B"]) {
+    const masks = page
+      .getByRole("article")
+      .filter({ hasText: `DUAL · ${camera}` });
+    await expect(
+      masks.getByRole("button", { name: "Delete masks" }),
+    ).toBeVisible();
+    await expect(
+      masks.getByRole("link", { name: "Download", exact: true }),
+    ).toBeVisible();
+  }
+});
+
+test("dual sessions stay out of the single-camera surface analysis picker", async ({
   page,
 }) => {
   const state = await mockPDSE(page);
   state.items.unshift(dualSession("video"), dualSession("photo"));
-  for (const route of ["/offline", "/analysis"]) {
-    await page.goto(route);
-    for (const kind of ["video", "photo"] as const) {
-      await page.getByLabel("Input type").selectOption(kind);
-      const label = route === "/offline" ? "RGBD recording" : `RGBD ${kind}`;
-      const picker = page.getByRole("combobox", { name: label, exact: true });
-      const single =
-        kind === "video"
-          ? videoPath + "rgbd.mkv"
-          : photoPath + "standing-photo";
-      await expect(picker).toHaveValue(single);
-      await expect(picker.locator('option:not([value=""])')).toHaveCount(1);
-    }
+  await page.goto("/analysis");
+  for (const kind of ["video", "photo"] as const) {
+    await page.getByLabel("Input type").selectOption(kind);
+    const label = `RGBD ${kind}`;
+    const picker = page.getByRole("combobox", { name: label, exact: true });
+    const single =
+      kind === "video" ? videoPath + "rgbd.mkv" : photoPath + "standing-photo";
+    await expect(picker).toHaveValue(single);
+    await expect(picker.locator('option:not([value=""])')).toHaveCount(1);
   }
 });
+
+for (const kind of ["video", "photo"] as const) {
+  test(`dual ${kind} inference submits one grouped path and uses pair counts`, async ({
+    page,
+  }) => {
+    const state = await mockPDSE(page);
+    const session = { ...dualSession(kind), calibration_id: calibrationId };
+    const uncalibrated = {
+      ...dualSession(kind, "9"),
+      calibration_id: null,
+    };
+    state.items.unshift(session, uncalibrated);
+    await page.goto("/offline");
+    await page.getByLabel("Input type").selectOption(kind);
+    const picker = page.getByRole("combobox", {
+      name: "RGBD recording",
+      exact: true,
+    });
+    await expect(picker).toHaveValue(session.path);
+    await expect(picker.locator('option:not([value=""])')).toHaveCount(3);
+    await expect(picker.locator("option:checked")).toHaveText(
+      `DUAL · ${session.name}`,
+    );
+    const submit = page.getByRole("button", { name: "Generate keypoints" });
+    await picker.selectOption(uncalibrated.path);
+    await expect(submit).toBeDisabled();
+    await expect(page.getByText(/No matching calibration/)).toBeVisible();
+    await picker.selectOption(session.path);
+    await expect(page.locator("form.settings-section > *")).toHaveCount(4);
+    const limit = page.getByLabel("Capture limit");
+    if (kind === "video") await limit.fill("7");
+    else await expect(limit).toBeDisabled();
+    await submit.click();
+    await expect(
+      page.getByRole("button", { name: "Cancel inference" }),
+    ).toBeVisible();
+    expect(state.jobRequests).toHaveLength(1);
+    expect(state.jobRequests[0]).toMatchObject({
+      route: "/api/v1/jobs/inference",
+      body: { path: session.path, max_frames: kind === "video" ? 7 : 0 },
+    });
+    Object.assign(state.jobs[0], {
+      status: "completed",
+      camera_mode: "dual",
+      captures_read: 2,
+    });
+    await pushJobEvent(page, "jobs-finished", 1);
+    await expect(page.getByText(/2 pairs processed/)).toBeVisible();
+  });
+
+  test(`dual ${kind} results level the single viewer using camera A's embedded floor`, async ({
+    page,
+  }, testInfo) => {
+    const state = await mockPDSE(page);
+    const session = { ...dualSession(kind), calibration_id: calibrationId };
+    const item = {
+      ...resource("merged", "merged.json"),
+      camera_mode: "dual",
+      rig: {
+        session_id: session.session_id,
+        calibration_id: calibrationId,
+        media_kind: kind,
+        reference_camera: "a",
+      },
+      frames: 2,
+    };
+    state.items.unshift(session, item);
+    const paired = {
+      ...project,
+      ...item,
+      source_file: session.path,
+      floor_calibration: { ...floorReference, id: calibrationId },
+      calibration: { id: "a".repeat(64) },
+      frames: [51, 54].map((frame_id, i) => ({
+        ...photoResult.frames[0],
+        frame_id,
+        timestamp_usec: 5000 + i * 100000,
+        pair_index: i + 1,
+      })),
+    };
+    state.results[item.path] = paired;
+    state.floorReferences.push({
+      ...floorReference,
+      result: {
+        ...floorReference.result,
+        plane: {
+          ...floorReference.result.plane,
+          n: [0, -1, 0],
+          p: [0, 1300, 0],
+          d: 1300,
+        },
+      },
+    });
+    await page.goto("/keypoints-display");
+    if (kind === "photo")
+      await page.getByRole("switch", { name: "Photo results" }).click();
+    await expect(
+      page.getByRole("button", {
+        name:
+          kind === "photo"
+            ? /merged.json.*DUAL · Pair 1 · Frame 51/
+            : /merged.json.*DUAL · 2 pairs/,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByLabel("Camera view")).toHaveValue("orbit");
+    await expect(page.locator(".viewer-column canvas")).toHaveCount(1);
+    await expect(
+      page.getByRole("region", { name: "RGB reference" }),
+    ).toHaveCount(0);
+    const floorSource = page.getByTestId("skeleton-floor-source");
+    const grid = page.getByTestId("skeleton-coordinate-frame");
+    const coordinates = page.locator(".coordinate-list strong");
+    const [x, y, z] = photoResult.frames[0].bodies[0].joint_positions[0];
+    await expect(floorSource).toContainText("Calibration saved in result");
+    await expect(grid).toContainText("Floor Y = 1500.0 mm");
+    await expect(coordinates).toHaveText(
+      [x, 0.8 * y + 0.6 * z, -0.6 * y + 0.8 * z].map((v) => v.toFixed(1)),
+    );
+    await expect(
+      page.getByRole("button", { name: "Play recording" }),
+    ).toHaveCount(kind === "video" ? 1 : 0);
+    await expect(page.locator(".metadata-list > div")).toHaveCount(4);
+    if (kind === "photo") {
+      await expect(page.locator(".timeline")).toHaveCount(0);
+      await page
+        .getByRole("button", { name: /merged.json.*Pair 2 · Frame 54/ })
+        .click();
+    } else {
+      await page.getByRole("button", { name: "Next frame" }).click();
+    }
+    await expect(page.locator(".metadata-list")).toContainText("Frame ID54");
+    await page.getByLabel("Camera view").selectOption("side");
+    if (kind === "video") {
+      for (const name of ["reference.json", "merged.json"]) {
+        const button = page.locator(".source-item").filter({ hasText: name });
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", "true");
+        await expect(page.getByLabel("Camera view")).toHaveValue("side");
+      }
+    }
+    await page.getByRole("button", { name: "Reset view" }).click();
+    await expect(page.getByLabel("Camera view")).toHaveValue("orbit");
+    expect(state.previewCount).toBe(0);
+    await page.screenshot({
+      path: testInfo.outputPath("dual-keypoints.png"),
+      fullPage: true,
+    });
+    // A foot lying on the measured plane must be visible and pickable at the grid.
+    await page.getByLabel("Open keypoint JSON files").setInputFiles({
+      name: "dual-floor-contact.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...paired,
+          ...floorKeypoints,
+          frames: [{ ...floorKeypoints.frames[0], pair_index: 1 }],
+        }),
+      ),
+    });
+    await expect(page.locator(".source-item.selected strong")).toHaveText(
+      "dual-floor-contact.json",
+    );
+    await page.getByLabel("Camera view").selectOption("front");
+    const canvas = page.locator(".viewer-column canvas");
+    const size = await canvas.evaluate((node) => ({
+      width: node.clientWidth,
+      height: parseFloat(getComputedStyle(node.parentElement!).minHeight),
+    }));
+    const [footX, footY] = projectPoint(
+      [100, 1500, 500],
+      { ...presetView("front"), targetY: 600 },
+      size.width,
+      size.height,
+    );
+    expect(footY).toBeLessThan(size.height);
+    await canvas.click({ position: { x: footX, y: footY } });
+    await expect(coordinates).toHaveText(["100.0", "1500.0", "500.0"]);
+    await page.getByLabel("Selected joint").selectOption("0");
+    // An unrelated single-camera floor must never be used for the rig.
+    await page.getByLabel("Open keypoint JSON files").setInputFiles({
+      name: "dual-without-floor.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({ ...paired, floor_calibration: null }),
+      ),
+    });
+    await expect(floorSource).toContainText("Camera A depth coordinates.");
+    await expect(grid).toContainText("camera Y = 1200 mm");
+    await expect(coordinates).toHaveText([x, y, z].map((v) => v.toFixed(1)));
+    await page.goto("/resources");
+    const card = page.getByRole("article").filter({ hasText: "merged.json" });
+    await expect(
+      card.getByRole("link", { name: "Download", exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByRole("button", { name: "Delete file" }),
+    ).toBeVisible();
+  });
+}
 
 test("wide depth modes submit supported rates and unbinned resets 30 FPS to 15", async ({
   page,

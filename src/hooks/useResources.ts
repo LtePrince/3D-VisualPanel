@@ -142,19 +142,15 @@ export function useResources() {
     });
   }
   const visible = items.filter((item) => !local.hidden.includes(item.id));
-  // A dual session is managed as a group. Single-camera consumers need a
-  // directly readable MKV or one photo, including when auto-selecting a source.
-  const singleCameraMedia = visible.filter(
-    (item) =>
-      item.valid &&
-      item.camera_mode !== "dual" &&
-      (item.kind === "photo" || item.kind === "video"),
+  const media = visible.filter(
+    (item) => item.valid && (item.kind === "photo" || item.kind === "video"),
   );
   return {
     settings,
     items,
     visible,
-    singleCameraMedia,
+    media,
+    singleCameraMedia: media.filter((item) => item.camera_mode !== "dual"),
     hidden: local.hidden,
     references: local.references,
     loading,
