@@ -98,6 +98,52 @@ const photo = {
     },
   ],
 };
+const dualSources = (["video", "photo"] as const).map((kind) => {
+  const session = (kind === "video" ? "d" : "e").repeat(32);
+  const name = `standing_dual_1080p_NFOV_UNBINNED${kind === "video" ? "_15fps" : ""}-${session.slice(0, 8)}`;
+  const media = {
+    id: session,
+    name,
+    path: `${directory}/${kind}s/${name}`,
+    kind,
+    valid: true,
+    camera_mode: "dual",
+    session_id: session,
+    calibration_id: "b".repeat(32),
+  };
+  const item = {
+    id: `dual-${kind}`,
+    name: `dual-${kind}.json`,
+    path: `${directory}/json/dual-${kind}.json`,
+    kind: "json",
+    valid: true,
+    camera_mode: "dual",
+    input_type: "rgbd_recording",
+    source_file: media.path,
+    rig: {
+      media_kind: kind,
+      session_id: session,
+      calibration_id: media.calibration_id,
+      reference_camera: "a",
+    },
+    frames: 2,
+  };
+  const recording = {
+    ...data,
+    camera_mode: item.camera_mode,
+    rig: item.rig,
+    source_file: media.path,
+    frames: [
+      { ...data.frames[0], pair_index: 1 },
+      {
+        ...data.frames[1],
+        pair_index: 2,
+        bodies: [body, { ...body, body_id: 7 }],
+      },
+    ],
+  };
+  return { media, item, recording, digest: session.repeat(2) };
+});
 const run = {
   id: "example-skeleton-08d85567",
   modified: 23,
@@ -235,6 +281,7 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
   const job = {
     id: "worker",
     kind: "skeleton",
+    fit_strategy: "keypoints",
     status: "running",
     source_path: path,
     directory,
@@ -313,11 +360,18 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
                 path: photo.source_file,
                 valid: true,
               },
+              ...dualSources.flatMap(({ item, media }) => [item, media]),
             ],
           },
         });
       case "/resources/file": {
         const file = url.searchParams.get("path");
+        const dual = dualSources.find(({ item }) => item.path === file);
+        if (dual)
+          return route.fulfill({
+            json: dual.recording,
+            headers: { ETag: '"' + dual.digest + '"' },
+          });
         const hash =
           file === photoPath
             ? photoDigest
@@ -352,9 +406,24 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
         });
       case "/calibrations":
         return route.fulfill({ json: { items: [floorReference] } });
-      case "/jobs/skeleton":
-        state.submissions.push(route.request().postDataJSON());
-        return route.fulfill({ status: 202, json: job });
+      case "/jobs/skeleton": {
+        const request = route.request().postDataJSON();
+        state.submissions.push(request);
+        const dual = dualSources.find(({ item }) => item.path === request.path);
+        return route.fulfill({
+          status: 202,
+          json: dual
+            ? {
+                ...job,
+                source_path: dual.item.path,
+                keypoints_sha256: dual.digest,
+                frame_id: 105,
+                timestamp_usec: 805000,
+                body_id: 7,
+              }
+            : job,
+        });
+      }
       case "/jobs/worker/stop":
         state.stopped++;
         return route.fulfill({ json: { ...job, status: "cancelled" } });
@@ -455,6 +524,7 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
   await expect(links.nth(5)).toHaveAccessibleName("Analysis");
   const fit = page.getByRole("button", { name: "Fit skeleton" });
   await expect(fit).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Strategy" })).toHaveCount(0);
   await expect(page.getByLabel("Selected body")).toBeVisible();
   const joint = page.getByRole("combobox", { name: "Selected joint" });
   await joint.selectOption("2");
@@ -486,6 +556,16 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
     await expect(
       left.getByRole("combobox", { name, exact: true }),
     ).toBeVisible();
+  const strategy = left
+    .getByRole("region", { name: "SKEL fit" })
+    .getByRole("combobox", { name: "Strategy", exact: true });
+  await expect(strategy).toBeVisible();
+  await expect(strategy).toHaveValue("keypoints");
+  const keypoints = strategy.locator('option[value="keypoints"]');
+  await expect(keypoints).toHaveText("Keypoints");
+  await expect(keypoints).toBeEnabled();
+  for (const value of ["local_point_cloud", "depth_point_cloud"])
+    await expect(strategy.locator(`option[value="${value}"]`)).toBeDisabled();
   await expect(
     left.getByRole("switch", { name: "Photo results" }),
   ).toBeVisible();
@@ -763,9 +843,18 @@ test("multibody fit requires a choice, submits capture IDs and can be cancelled 
   await expect(fit).toBeDisabled();
   await select();
   await fit.click();
-  expect(state.submissions).toEqual([
-    { path, frame_id: 91, body_id: 0, keypoints_sha256: digest, ...template },
-  ]);
+  await expect
+    .poll(() => state.submissions)
+    .toEqual([
+      {
+        path,
+        frame_id: 91,
+        body_id: 0,
+        keypoints_sha256: digest,
+        fit_strategy: "keypoints",
+        ...template,
+      },
+    ]);
   await page.getByRole("slider").fill("2");
   await page.getByRole("button", { name: "Cancel fit" }).click();
   await expect(page.getByText(/Fit cancelled/)).toBeVisible();
@@ -774,6 +863,49 @@ test("multibody fit requires a choice, submits capture IDs and can be cancelled 
   await page.getByRole("slider").fill("0");
   await expect(fit).toBeDisabled();
 });
+
+for (const { item, media, digest } of dualSources) {
+  test(`dual ${media.kind} fits the selected body in camera A's frame with Keypoints`, async ({
+    page,
+  }) => {
+    const { state } = await setup(page);
+    if (media.kind === "photo")
+      await page.getByRole("switch", { name: "Photo results" }).click();
+    const source = page.getByRole("combobox", { name: "Keypoint JSON" });
+    await source.selectOption(item.id);
+    await expect(source).toHaveValue(item.id);
+    await page.getByRole("button", { name: "Next frame" }).click();
+    await loadedRgb(page, 105);
+    expect(state.previews.at(-1)).toMatchObject({
+      path: media.path,
+      frame_id: "105",
+      timestamp_usec: "805000",
+      camera_calibration_id: data.calibration.id,
+    });
+    await expect(page.getByRole("combobox", { name: "Strategy" })).toHaveValue(
+      "keypoints",
+    );
+    const fit = page.getByRole("button", { name: "Fit skeleton" });
+    await expect(fit).toBeDisabled();
+    await page
+      .getByRole("combobox", { name: "Body", exact: true })
+      .selectOption("7");
+    await fit.click();
+    await expect(
+      page.getByRole("button", { name: "Cancel fit" }),
+    ).toBeVisible();
+    expect(state.submissions).toEqual([
+      {
+        path: item.path,
+        frame_id: 105,
+        body_id: 7,
+        keypoints_sha256: digest,
+        fit_strategy: "keypoints",
+        ...template,
+      },
+    ]);
+  });
+}
 
 test("a fit uses its directory name for display, mesh loading and JSON export", async ({
   page,

@@ -186,6 +186,7 @@ export function parseSkeletonRuns(raw: unknown): SkeletonRun[] {
     items.some(
       (run) =>
         !isSkeletonTemplate(run) ||
+        (run.fit_strategy !== undefined && run.fit_strategy !== "keypoints") ||
         !text(run.id) ||
         run.id.startsWith(".") ||
         /[/\\]/.test(run.id) ||
@@ -437,6 +438,7 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
     (fit?.schema_version !== "pdse.skeleton.v1" &&
       fit?.schema_version !== "pdse.skeleton.v2") ||
     fit.status !== "completed" ||
+    (fit.fit_strategy ?? "keypoints") !== (run.fit_strategy ?? "keypoints") ||
     !camera(fit.coordinates) ||
     fit.coordinates.floor_applied !== false ||
     fit.meshes?.skeleton !== "skeleton.obj" ||

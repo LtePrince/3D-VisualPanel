@@ -5,7 +5,7 @@ import type {
   AnalysisStage,
   AnalysisStageId,
 } from "./analysis";
-import type { SkeletonTemplate } from "./skeleton";
+import type { SkeletonFitStrategy, SkeletonTemplate } from "./skeleton";
 
 export type Resource = {
   id: string;
@@ -79,6 +79,7 @@ export type Job = {
   analysis_stage?: AnalysisStageId | null;
   analysis_stages?: Record<AnalysisStageId, AnalysisStage>;
   keypoints_sha256?: string;
+  fit_strategy?: SkeletonFitStrategy;
   frame_id?: number;
   timestamp_usec?: number;
   body_id?: number;

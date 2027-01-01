@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { SkeletonFitState } from "@/hooks/useSkeletonFit";
 import type { Body } from "@/types/results";
+import {
+  skeletonFitStrategies,
+  type SkeletonFitStrategy,
+} from "@/types/skeleton";
 import styles from "./SkeletonFitPanel.module.css";
 
 type Props = {
@@ -20,6 +24,7 @@ export function SkeletonFitPanel({
 }: Props) {
   const [chosenVersion, setVersion] = useState("");
   const [gender, setGender] = useState("");
+  const [strategy, setStrategy] = useState<SkeletonFitStrategy>("keypoints");
   const versions = [...new Set(state.templates.map((item) => item.version))];
   const version =
     versions.find((item) => item === chosenVersion) ?? versions[0];
@@ -106,6 +111,26 @@ export function SkeletonFitPanel({
           ))}
         </select>
       </label>
+      <label className={styles.field}>
+        Strategy
+        <select
+          aria-label="Strategy"
+          value={strategy}
+          disabled={state.pending || !!state.active || state.standalone}
+          onChange={(event) => {
+            const next = skeletonFitStrategies.find(
+              (item) => item.value === event.target.value,
+            );
+            if (next?.enabled) setStrategy(next.value);
+          }}
+        >
+          {skeletonFitStrategies.map(({ value, label, enabled }) => (
+            <option key={value} value={value} disabled={!enabled}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
       {state.active ? (
         <button
           disabled={state.pending || state.active.status === "stopping"}
@@ -117,7 +142,7 @@ export function SkeletonFitPanel({
         <button
           className="primary-button"
           disabled={!state.canFit || !!reason}
-          onClick={() => template && state.start(template)}
+          onClick={() => template && state.start(template, strategy)}
         >
           {state.pending ? "Submitting…" : "Fit skeleton"}
         </button>

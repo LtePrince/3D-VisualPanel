@@ -1,6 +1,24 @@
 import type { FloorReference } from "./calibration";
 import type { Point3, RigKeypointSource } from "./results";
 
+export const skeletonFitStrategies = [
+  { value: "keypoints", label: "Keypoints", enabled: true },
+  {
+    value: "local_point_cloud",
+    label: "Local point cloud refinement",
+    enabled: false,
+  },
+  {
+    value: "depth_point_cloud",
+    label: "Direct depth fitting",
+    enabled: false,
+  },
+] as const;
+export type SkeletonFitStrategy = Extract<
+  (typeof skeletonFitStrategies)[number],
+  { enabled: true }
+>["value"];
+
 export type SkeletonTemplate = {
   version: "1.1.1" | "3.0.2";
   gender: "female" | "male";
@@ -21,6 +39,7 @@ export type RgbSource = {
 export type SkeletonRun = SkeletonTemplate &
   Omit<SkeletonSelection, "path"> & {
     id: string;
+    fit_strategy?: SkeletonFitStrategy;
     modified: number;
     keypoints_file: string;
     constraint_count: number;
@@ -137,6 +156,7 @@ type SkeletonFitV2 = {
 };
 export type SkeletonFit = (LegacyFit | SkeletonFitV2) & {
   status: "completed";
+  fit_strategy?: SkeletonFitStrategy;
   input: Omit<SkeletonSelection, "path"> & {
     schema_version: "pdse.keypoints.v1";
     keypoints_file: string;

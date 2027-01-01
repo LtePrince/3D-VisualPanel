@@ -566,13 +566,19 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
         etag === digest ? capture.keypoints_sha256 : null,
       );
     }
-    for (const status of [200, 202]) {
+    for (const [status, strategy] of [
+      [200, "keypoints"],
+      [202, "keypoints"],
+      [202, undefined],
+      [202, "local_point_cloud"],
+    ] as const) {
       globalThis.fetch = async (_, options) => {
         assert.deepEqual(JSON.parse(String(options?.body)), {
           path: source.path,
           frame_id: 91,
           body_id: 0,
           keypoints_sha256: capture.keypoints_sha256,
+          fit_strategy: "keypoints",
           version: run.version,
           gender: run.gender,
         });
@@ -581,6 +587,7 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
             ...run,
             source_path: source.path,
             kind: "skeleton",
+            fit_strategy: strategy,
             status: "running",
           },
           { status },
@@ -590,8 +597,13 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
         DEFAULT_SETTINGS,
         { path: source.path, ...capture },
         run,
+        "keypoints",
       );
-      if (status === 202) assert.equal((await request).id, run.id);
+      if (
+        status === 202 &&
+        (strategy === "keypoints" || strategy === undefined)
+      )
+        assert.equal((await request).id, run.id);
       else await assert.rejects(request, /Unexpected SKEL job/);
     }
   } finally {

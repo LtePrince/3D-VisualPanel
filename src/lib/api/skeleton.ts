@@ -3,6 +3,7 @@ import type { Job } from "@/types/resources";
 import type {
   MeshKind,
   SkeletonFit,
+  SkeletonFitStrategy,
   SkeletonRun,
   SkeletonSelection,
   SkeletonTemplate,
@@ -32,6 +33,7 @@ export async function startSkeletonFit(
   settings: Settings,
   selection: SkeletonSelection,
   template: SkeletonTemplate,
+  fitStrategy: SkeletonFitStrategy,
 ): Promise<Job> {
   const { path, keypoints_sha256, frame_id, body_id } = selection;
   const response = await apiResponse(settings, "/jobs/skeleton", {
@@ -41,6 +43,7 @@ export async function startSkeletonFit(
       keypoints_sha256,
       frame_id,
       body_id,
+      fit_strategy: fitStrategy,
       version: template.version,
       gender: template.gender,
     }),
@@ -54,6 +57,7 @@ export async function startSkeletonFit(
     job.keypoints_sha256 !== keypoints_sha256 ||
     job.frame_id !== frame_id ||
     job.body_id !== body_id ||
+    (job.fit_strategy !== undefined && job.fit_strategy !== fitStrategy) ||
     (job.timestamp_usec !== undefined &&
       job.timestamp_usec !== selection.timestamp_usec) ||
     job.version !== template.version ||

@@ -13,6 +13,7 @@ import { matchesSkeletonRun } from "@/lib/results/skeleton";
 import { jobActive, type Job } from "@/types/resources";
 import type {
   SkeletonFit,
+  SkeletonFitStrategy,
   SkeletonRun,
   SkeletonSelection,
   SkeletonTemplate,
@@ -101,6 +102,8 @@ export function useSkeletonFit(
           run.id === tracked.skeleton_id &&
           run.version === tracked.version &&
           run.gender === tracked.gender &&
+          (run.fit_strategy ?? "keypoints") ===
+            (tracked.fit_strategy ?? "keypoints") &&
           matchesSkeletonRun(run, selection),
     ) ?? null;
   useEffect(() => {
@@ -132,9 +135,11 @@ export function useSkeletonFit(
     setPending(false);
   }
 
-  function start(template: SkeletonTemplate) {
+  function start(template: SkeletonTemplate, fitStrategy: SkeletonFitStrategy) {
     if (canFit && selection)
-      return submit(startSkeletonFit(settings, selection, template));
+      return submit(
+        startSkeletonFit(settings, selection, template, fitStrategy),
+      );
   }
   function cancel() {
     if (!pending && active?.status === "running")
