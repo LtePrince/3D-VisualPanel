@@ -1,6 +1,7 @@
 import type { SkeletonFitState } from "@/hooks/useSkeletonFit";
 import type { SkeletonLayers } from "@/types/skeleton";
 import { downloadResult } from "@/lib/export/download";
+import { cloudColors } from "@/lib/visualization/skeleton-cloud";
 import styles from "./SkeletonResultsPanel.module.css";
 
 const fitControls = [
@@ -9,6 +10,8 @@ const fitControls = [
   ["connections", "Bone connections"],
   ["skeletonMesh", "Skeleton mesh"],
   ["skinMesh", "Skin mesh"],
+  ["cloudA", "Point cloud A"],
+  ["cloudB", "Point cloud B"],
   ["residuals", "Residuals"],
   ["grid", "Reference grid"],
 ] as const;
@@ -16,6 +19,8 @@ const fitControls = [
 type SkeletonResultsPanelProps = {
   state: SkeletonFitState;
   layers: SkeletonLayers;
+  dual: boolean;
+  cloudMessage?: string;
   onLayersChange: (layers: SkeletonLayers) => void;
   opening: boolean;
 };
@@ -23,6 +28,8 @@ type SkeletonResultsPanelProps = {
 export function SkeletonResultsPanel({
   state,
   layers,
+  dual,
+  cloudMessage,
   onLayersChange,
   opening,
 }: SkeletonResultsPanelProps) {
@@ -60,6 +67,8 @@ export function SkeletonResultsPanel({
                   <small>
                     {run.gender === "female" ? "Female" : "Male"} · v
                     {run.version}
+                    {run.fit_strategy === "local_point_cloud" &&
+                      " · Local cloud"}
                   </small>
                   <small>
                     Frame {run.frame_id} · Body {run.body_id}
@@ -88,10 +97,19 @@ export function SkeletonResultsPanel({
         <h2 className="eyebrow">DISPLAY LAYERS</h2>
         <div className="layer-controls">
           {fitControls.map(([key, label]) => (
-            <label key={key} className="check-row">
+            <label
+              key={key}
+              className="check-row"
+              title={
+                key === "cloudB" && !dual
+                  ? "Requires a dual-camera result"
+                  : undefined
+              }
+            >
               <input
                 type="checkbox"
-                checked={layers[key]}
+                checked={layers[key] && (key !== "cloudB" || dual)}
+                disabled={key === "cloudB" && !dual}
                 onChange={(event) =>
                   onLayersChange({
                     ...layers,
@@ -100,9 +118,21 @@ export function SkeletonResultsPanel({
                 }
               />
               {label}
+              {(key === "cloudA" || key === "cloudB") && (
+                <i
+                  aria-hidden="true"
+                  className="legend-dot"
+                  style={{ backgroundColor: cloudColors[key] }}
+                />
+              )}
             </label>
           ))}
         </div>
+        {cloudMessage && (
+          <p role="status" className={styles.cloudMessage}>
+            {cloudMessage}
+          </p>
+        )}
         <button
           className="export-button"
           disabled={!exportFit}

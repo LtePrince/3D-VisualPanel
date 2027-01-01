@@ -57,7 +57,8 @@ export async function startSkeletonFit(
     job.keypoints_sha256 !== keypoints_sha256 ||
     job.frame_id !== frame_id ||
     job.body_id !== body_id ||
-    (job.fit_strategy !== undefined && job.fit_strategy !== fitStrategy) ||
+    (job.fit_strategy === undefined ? "keypoints" : job.fit_strategy) !==
+      fitStrategy ||
     (job.timestamp_usec !== undefined &&
       job.timestamp_usec !== selection.timestamp_usec) ||
     job.version !== template.version ||

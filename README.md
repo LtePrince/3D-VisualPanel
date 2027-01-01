@@ -30,14 +30,18 @@ The **Videos / Photos** switch reads `input_type` for single-camera JSON and `ri
 Open **Skeleton display** directly below **Keypoints display**. Use **Keypoints display** to import JSON, manage references, inspect raw joints and export the source JSON. Use **Resources** to upload or manage files on PDSE.
 
 1. In **KEYPOINT JSON**, choose **Videos** or **Photos** and select a visible `pdse.keypoints.v1` file. For a recording, pause at the desired frame. The timeline counts from one. Fitting uses the capture ID stored in the JSON.
-2. Under **SKEL FIT**, leave **Strategy** on **Keypoints** and choose **Body**, **Version** and **Gender**. A multi-person frame requires an explicit selection. The template comes from the weights installed on PDSE. New fits require CUDA.
+2. Under **SKEL FIT**, choose **Body**, **Version**, **Gender** and **Strategy**. A multi-person frame requires an explicit selection. The template comes from the weights installed on PDSE. New fits require CUDA.
 3. Select **Fit skeleton**. The panel shows elapsed time and offers **Cancel fit** while the worker runs. PDSE shares one active job slot across acquisition, inference, calibration, surface analysis and fitting.
 4. The completed fit opens if the selection still matches. Use **SKELETON FILES** on the right to reopen complete, accessible fits, newest first. Reopening a fit requires neither weights nor the source JSON. A fit from another source opens with its own observation. Click the selected fit again to return to the current keypoints.
-5. All seven **DISPLAY LAYERS** controls are available from the start. Your choices carry over when you open or close a fit. SKEL joints, wireframes and residuals appear once their data is available. Choose **Front**, **Side**, **Back**, **Top** or **Orbit** to inspect the same acquisition.
+5. Use **DISPLAY LAYERS** to compare the observations and the fit. Your choices carry over when you open or close a fit. SKEL joints, wireframes and residuals appear once their data is available. Choose **Front**, **Side**, **Back**, **Top** or **Orbit** to inspect the same acquisition.
 
-Both camera modes use the same single-frame solver. For a **DUAL** result, the panel selects the fused keypoints using camera A’s recorded frame and body IDs. The preview uses the embedded floor reference when available. Fitting requires no additional fusion or point clouds.
+Both camera modes use the same single-frame solver. For a **DUAL** result, the panel selects the fused keypoints using camera A’s recorded frame and body IDs. The preview uses the embedded floor reference when available. Both strategies reuse this observation without repeating fusion.
 
-Two planned strategies are disabled. **Local point cloud refinement** would refine a keypoint fit using nearby depth points. **Direct depth fitting** would fit SKEL directly to the depth point cloud.
+- **Keypoints** (default) fits the saved joints without loading depth.
+- **Local point cloud** starts from the keypoint fit and refines the pose against nearby depth points with body shape fixed. PDSE requires a usable point cloud. If it rejects the pose adjustment, it keeps the keypoint fit. **SKELETON FILES** marks these runs **Local cloud**.
+- **Direct depth fitting** remains disabled.
+
+**Point cloud A** (blue) and **Point cloud B** (pink, dual only) start off. Choose a body and pause playback to inspect its points before or after fitting. These layers load on demand. Toggling them has no effect on the fit strategy. Missing source data can prevent a cloud preview while the saved fit remains available.
 
 The viewer prefers WebGL2 and automatically switches to CPU rendering if WebGL2 is unavailable, a mesh upload fails or the browser loses the WebGL context. **CPU** appears in the upper left of the viewport. Both wireframes, camera controls, joint selection and PNG export remain available. Dense meshes may respond more slowly. New fits still require CUDA on the PDSE server.
 
@@ -46,6 +50,8 @@ Use **Refresh** to retry model discovery and reload the saved fits and current b
 The **RGB** window shows the original photo or paused recording frame. Enlarge or collapse it independently of the 3D view. Missing media or a mismatch in capture ID, timestamp or camera calibration shows **RGB unavailable**. The 3D view stays usable.
 
 **FIT QUALITY** at the bottom left shows the final position RMSE once a fit loads. Click the button to open the report. The title and close button stay visible while you scroll. Click **×** or press **Esc** to return to the same view. Loading a new or saved fit leaves the report closed. Selecting a mapped joint on the canvas highlights the pair and shows the final error.
+
+For **Local point cloud refinement**, the dialog shows whether the adjustment was accepted, the contributing cameras, weighted joint RMSE before and after refinement, and surface RMSE and correspondence counts for all regions and each region. **After** describes the saved pose, including when the original pose was retained.
 
 The report compares position errors before and after fitting in millimeters. A negative change means a smaller error. The X, Y and Z residuals are fitted minus target in depth-camera coordinates. Pelvis position stays separate from the position metrics. Check the stop reason and warnings before comparing fits. Errors measure agreement with SDK estimates and cannot establish anatomical accuracy.
 

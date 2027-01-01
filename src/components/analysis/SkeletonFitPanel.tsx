@@ -34,6 +34,9 @@ export function SkeletonFitPanel({
       ? available[0]
       : available.find((item) => item.gender === gender);
   const { job, selected } = state;
+  const displayedStrategy = state.standalone
+    ? (selected?.fit_strategy ?? "keypoints")
+    : strategy;
   const reason = state.standalone
     ? "Deselect the saved file to fit the current input."
     : state.modelHint ||
@@ -115,7 +118,12 @@ export function SkeletonFitPanel({
         Strategy
         <select
           aria-label="Strategy"
-          value={strategy}
+          value={displayedStrategy}
+          title={
+            skeletonFitStrategies.find(
+              (item) => item.value === displayedStrategy,
+            )?.label
+          }
           disabled={state.pending || !!state.active || state.standalone}
           onChange={(event) => {
             const next = skeletonFitStrategies.find(

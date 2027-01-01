@@ -2,6 +2,37 @@ import type { SkeletonFit } from "../../src/types/skeleton";
 
 type FitV2 = Extract<SkeletonFit, { schema_version: "pdse.skeleton.v2" }>;
 
+export function localFit(fit: SkeletonFit, accepted = true) {
+  const result = enhancedFit(fit);
+  const surface = {
+    accepted,
+    views: fit.input.camera_mode === "dual" ? ["a", "b"] : ["a"],
+    correspondence_count: 120,
+    before_rmse_mm: 10,
+    after_rmse_mm: accepted ? 8 : 10,
+    keypoint_rmse_mm: accepted ? 1.75 : fit.quality.after.weighted_rmse_mm,
+    regions: [
+      {
+        name: "Right foot",
+        count: 80,
+        before_rmse_mm: 10,
+        after_rmse_mm: accepted ? 8 : 10,
+      },
+      {
+        name: "Left forearm",
+        count: 40,
+        before_rmse_mm: 10,
+        after_rmse_mm: accepted ? 8 : 10,
+      },
+    ],
+  } satisfies NonNullable<FitV2["quality"]["surface"]>;
+  return {
+    ...result,
+    fit_strategy: "local_point_cloud" as const,
+    quality: { ...result.quality, surface },
+  };
+}
+
 export function enhancedFit(fit: SkeletonFit): FitV2 {
   const indices = Array.from({ length: 46 }, (_, i) => i);
   return {

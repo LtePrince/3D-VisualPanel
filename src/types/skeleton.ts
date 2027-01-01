@@ -5,8 +5,8 @@ export const skeletonFitStrategies = [
   { value: "keypoints", label: "Keypoints", enabled: true },
   {
     value: "local_point_cloud",
-    label: "Local point cloud refinement",
-    enabled: false,
+    label: "Local point cloud",
+    enabled: true,
   },
   {
     value: "depth_point_cloud",
@@ -51,10 +51,14 @@ export type SkeletonLayers = {
   joints: boolean;
   skeletonMesh: boolean;
   skinMesh: boolean;
+  cloudA: boolean;
+  cloudB: boolean;
   residuals: boolean;
   grid: boolean;
   connections: boolean;
 };
+/** Visible XYZ samples from each depth camera, both in camera A's frame (mm). */
+export type SkeletonClouds = { a?: Float32Array; b?: Float32Array };
 export type MeshKind = "skeleton" | "skin";
 export type MeshData = { positions: Float32Array; indices: Uint32Array };
 export type JointSelection = { layer: "observation" | "skel"; name: string };
@@ -79,6 +83,20 @@ export type SkeletonMetrics = {
   rmse_mm: number;
   max_mm: number;
   weighted_rmse_mm: number;
+};
+export type SurfaceQuality = {
+  accepted: boolean;
+  views: ("a" | "b")[];
+  correspondence_count: number;
+  before_rmse_mm: number;
+  after_rmse_mm: number;
+  keypoint_rmse_mm: number;
+  regions: {
+    name: string;
+    count: number;
+    before_rmse_mm: number;
+    after_rmse_mm: number;
+  }[];
 };
 type CameraCoordinates = {
   frame: "depth_camera";
@@ -138,6 +156,7 @@ type SkeletonFitV2 = {
     }[];
   };
   quality: PositionQuality & {
+    surface?: SurfaceQuality;
     shoulders: { width_error_mm: number; midpoint_error_mm: number };
     angular_residuals: {
       name: string;

@@ -18,6 +18,7 @@ import {
   type SceneView,
 } from "@/lib/visualization/coordinates";
 import { sceneCanvas } from "@/lib/visualization/scene-canvas";
+import { drawSkeletonClouds } from "@/lib/visualization/skeleton-cloud";
 import {
   pointInCloudFrame,
   type FloorDisplay,
@@ -35,6 +36,7 @@ import {
 import type { Point3, Settings } from "@/types/results";
 import type {
   JointSelection,
+  SkeletonClouds,
   SkeletonFit,
   SkeletonLayers,
 } from "@/types/skeleton";
@@ -46,6 +48,7 @@ type Props = {
   runId: string;
   settings: Settings;
   layers: SkeletonLayers;
+  clouds?: SkeletonClouds;
   floor: FloorDisplay | null;
   view: SceneView;
   onView: (view: SceneView) => void;
@@ -65,9 +68,13 @@ function drawOverlay(
     view,
     floor,
     layers,
+    clouds,
     joint,
     settings,
-  }: Pick<Props, "fit" | "view" | "floor" | "layers" | "joint" | "settings">,
+  }: Pick<
+    Props,
+    "fit" | "view" | "floor" | "layers" | "clouds" | "joint" | "settings"
+  >,
 ) {
   const { observation, skeleton, quality } = fit;
   const at = (p: Point3) => project(p, view, width, projectionHeight);
@@ -88,6 +95,7 @@ function drawOverlay(
 
   ctx.clearRect(0, 0, width, height);
   if (layers.grid) drawGrid(floor?.center);
+  if (clouds) drawSkeletonClouds(ctx, clouds, cameraPoint);
 
   ctx.lineWidth = 1.6;
   if (layers.observation && layers.connections) {
@@ -180,6 +188,7 @@ export function SkeletonFitScene({
   runId,
   settings,
   layers,
+  clouds,
   floor,
   view: camera,
   onView,
@@ -286,10 +295,11 @@ export function SkeletonFitScene({
       view,
       floor,
       layers,
+      clouds,
       joint,
       settings,
     });
-  }, [renderer, mode, fit, view, floor, layers, joint, settings]);
+  }, [renderer, mode, fit, view, floor, layers, clouds, joint, settings]);
   const resize = useEffectEvent(draw);
   useEffect(() => {
     const id = requestAnimationFrame(draw);
@@ -476,6 +486,7 @@ export function SkeletonFitScene({
         {!layers.observation &&
           !layers.joints &&
           !meshes &&
+          !clouds &&
           !layers.residuals && (
             <div className="scene-empty">All skeleton layers hidden</div>
           )}

@@ -15,6 +15,7 @@ import { PageHeading } from "@/components/layout/PageHeading";
 import type { JointSelection, SkeletonLayers } from "@/types/skeleton";
 import { getSkeletonSelection, resolveRgbSource } from "@/lib/results/skeleton";
 import { useSkeletonFit } from "@/hooks/useSkeletonFit";
+import { useSkeletonClouds } from "@/hooks/useSkeletonClouds";
 import { SkeletonFitPanel } from "./SkeletonFitPanel";
 import { SkeletonFitInspector } from "@/components/viewer/details/SkeletonFitInspector";
 import { SkeletonRgbPreview } from "./SkeletonRgbPreview";
@@ -60,6 +61,8 @@ function Workbench() {
     connections: settings.showBones,
     skeletonMesh: true,
     skinMesh: false,
+    cloudA: false,
+    cloudB: false,
     residuals: false,
     grid: settings.showGrid,
   };
@@ -90,6 +93,29 @@ function Workbench() {
   }
   const fitState = useSkeletonFit(selection, directory, playback.playing);
   const { fit, selected, standalone } = fitState;
+  const dual = fit ? fit.input.camera_mode === "dual" : !!recording?.rig;
+  const cloudSource = fit
+    ? { ...fit.input, path: fit.input.keypoints_file }
+    : selected
+      ? null
+      : selection;
+  function cloudHint() {
+    if (playback.playing) return "Pause to load point clouds.";
+    if (files.opening) return "Opening result…";
+    if (selected && !fit)
+      return fitState.fileError
+        ? "Point cloud unavailable."
+        : "Loading saved fit…";
+    if (frame && frame.bodies.length > 1 && chosenBodyId === null)
+      return "Choose a body to load point clouds.";
+    return null;
+  }
+  const { clouds, message: cloudMessage } = useSkeletonClouds(
+    playback.playing || files.opening ? null : cloudSource,
+    layers.cloudA,
+    dual && layers.cloudB,
+    cloudHint(),
+  );
   const rgbSource =
     playback.playing || files.opening
       ? null
@@ -171,6 +197,7 @@ function Workbench() {
               runId={selected.id}
               settings={settings}
               layers={layers}
+              clouds={clouds}
               floor={floor}
               view={view}
               onView={setView}
@@ -189,6 +216,7 @@ function Workbench() {
             <SkeletonScene
               recording={recording}
               body={displayBody}
+              clouds={clouds}
               floor={floor}
               view={keypointView}
               onView={setView}
@@ -232,6 +260,8 @@ function Workbench() {
         <SkeletonResultsPanel
           state={fitState}
           layers={layers}
+          dual={dual}
+          cloudMessage={cloudMessage}
           onLayersChange={setLayers}
           opening={files.opening}
         />

@@ -145,6 +145,57 @@ function Overview({ fit }: Props) {
   );
 }
 
+function SurfaceErrors({ fit }: Props) {
+  const surface =
+    fit.schema_version === "pdse.skeleton.v2" && fit.quality.surface;
+  if (!surface) return null;
+  return (
+    <section>
+      <h3>Local point cloud refinement</h3>
+      <p>
+        <strong className={surface.accepted ? styles.accent : styles.warning}>
+          {surface.accepted ? "Refinement accepted" : "Keypoint fit retained"}
+        </strong>
+        {" · "}Views {surface.views.join(", ").toUpperCase()}
+        {" · "}Weighted joint RMSE {decimal(surface.keypoint_rmse_mm)} mm →{" "}
+        {decimal(fit.quality.after.weighted_rmse_mm)} mm
+      </p>
+      <DataTable
+        name="Surface RMSE in millimeters"
+        columns={[
+          "Surface RMSE (mm)",
+          "Correspondences",
+          "Before",
+          "After",
+          "Change",
+        ]}
+      >
+        <tr>
+          <th scope="row">All regions</th>
+          <td>{surface.correspondence_count}</td>
+          <Errors
+            before={surface.before_rmse_mm}
+            after={surface.after_rmse_mm}
+          />
+        </tr>
+        {surface.regions.map((region) => (
+          <tr key={region.name}>
+            <th scope="row">{region.name}</th>
+            <td>{region.count}</td>
+            <Errors
+              before={region.before_rmse_mm}
+              after={region.after_rmse_mm}
+            />
+          </tr>
+        ))}
+      </DataTable>
+      <p className={styles.note}>
+        Before uses the keypoint fit. After uses the saved pose.
+      </p>
+    </section>
+  );
+}
+
 function JointErrors({ fit }: Props) {
   const alignment = fit.quality.joint_residuals.find(
     (row) => row.source_name === "HEAD",
@@ -187,7 +238,7 @@ function JointErrors({ fit }: Props) {
         ))}
       </DataTable>
       {alignment && (
-        <p className={styles.headAlignment}>
+        <p className={styles.note}>
           <strong>HEAD uses a corrected target.</strong> Offset from SDK HEAD
           (mm)
           {alignment.offset_mm.map(
@@ -414,6 +465,7 @@ export function SkeletonFitDialog({
         aria-label="Fit details"
       >
         <Overview fit={fit} />
+        <SurfaceErrors fit={fit} />
         <JointErrors fit={fit} />
         <BodyShape fit={fit} />
         <AngularErrors fit={fit} />

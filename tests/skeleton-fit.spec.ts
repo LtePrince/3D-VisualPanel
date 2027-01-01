@@ -6,9 +6,13 @@ import {
   projectPointCloud,
 } from "../src/lib/visualization/point-cloud";
 import type { Point3 } from "../src/types/results";
-import type { SkeletonFit } from "../src/types/skeleton";
+import type {
+  SkeletonFit,
+  SkeletonFitStrategy,
+  SkeletonRun,
+} from "../src/types/skeleton";
 import { floorReference } from "./fixtures/floor-reference";
-import { enhancedFit } from "./fixtures/skeleton-fit";
+import { enhancedFit, localFit } from "./fixtures/skeleton-fit";
 
 const names: string[] = JSON.parse(
   readFileSync("public/samples/femto-bolt-keypoints.json", "utf8"),
@@ -165,7 +169,7 @@ const photoRun = {
 };
 const completed = { ...run, id: "example-skeleton-1a2b3c4d", modified: 30 };
 
-function manifest(item: typeof run): SkeletonFit {
+function manifest(item: SkeletonRun): SkeletonFit {
   const source = item.id === photoRun.id ? photo : data;
   const joints = Array.from({ length: 24 }, (_, i) =>
     i ? "joint" + i : "pelvis",
@@ -175,7 +179,12 @@ function manifest(item: typeof run): SkeletonFit {
     target_name: joints[i + 1],
     weight: 1,
   }));
-  const metrics = { mean_mm: 2, rmse_mm: 2, weighted_rmse_mm: 2, max_mm: 2 };
+  const metrics = {
+    mean_mm: 2,
+    rmse_mm: 2,
+    weighted_rmse_mm: item.weighted_rmse_mm,
+    max_mm: 2,
+  };
   const fitted = body.joint_positions
     .slice(0, 24)
     .map(([x, y, z]): Point3 => [x + 2, y, z]);
@@ -272,7 +281,8 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
     meshes: [] as string[],
     lists: 0,
     stopped: 0,
-    runs: [photoRun, run],
+    runs: [photoRun, run] as SkeletonRun[],
+    surfaceAccepted: true,
     previews: [] as Record<string, string>[],
     previewStatus: 200,
     previewType: "image/jpeg",
@@ -281,7 +291,7 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
   const job = {
     id: "worker",
     kind: "skeleton",
-    fit_strategy: "keypoints",
+    fit_strategy: "keypoints" as SkeletonFitStrategy,
     status: "running",
     source_path: path,
     directory,
@@ -409,6 +419,7 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
       case "/jobs/skeleton": {
         const request = route.request().postDataJSON();
         state.submissions.push(request);
+        job.fit_strategy = request.fit_strategy;
         const dual = dualSources.find(({ item }) => item.path === request.path);
         return route.fulfill({
           status: 202,
@@ -438,6 +449,10 @@ async function setup(page: Page, weights = true, entry = "/skeleton-display") {
         const artifact = url.searchParams.get("artifact")!;
         if (artifact === "result.json") {
           const fit = manifest(item);
+          if (item.fit_strategy === "local_point_cloud")
+            return route.fulfill({
+              json: localFit(fit, state.surfaceAccepted),
+            });
           return route.fulfill({
             json: item.id === run.id ? fit : enhancedFit(fit),
           });
@@ -463,7 +478,14 @@ f 1 2 3
   const select = () =>
     page.getByRole("combobox", { name: "Body", exact: true }).selectOption("0");
   const complete = async () => {
-    state.runs.unshift(completed);
+    state.runs.unshift({
+      ...completed,
+      fit_strategy: job.fit_strategy,
+      weighted_rmse_mm:
+        job.fit_strategy === "local_point_cloud"
+          ? 1.5
+          : completed.weighted_rmse_mm,
+    });
     await page.evaluate(
       (value) =>
         window.dispatchEvent(
@@ -564,8 +586,12 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
   const keypoints = strategy.locator('option[value="keypoints"]');
   await expect(keypoints).toHaveText("Keypoints");
   await expect(keypoints).toBeEnabled();
-  for (const value of ["local_point_cloud", "depth_point_cloud"])
-    await expect(strategy.locator(`option[value="${value}"]`)).toBeDisabled();
+  const local = strategy.locator('option[value="local_point_cloud"]');
+  await expect(local).toHaveText("Local point cloud");
+  await expect(local).toBeEnabled();
+  await expect(
+    strategy.locator('option[value="depth_point_cloud"]'),
+  ).toBeDisabled();
   await expect(
     left.getByRole("switch", { name: "Photo results" }),
   ).toBeVisible();
@@ -575,7 +601,10 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
   const right = page.getByRole("complementary", { name: "Skeleton results" });
   await expect(right).toContainText("SKELETON FILES");
   await expect(right).toContainText("DISPLAY LAYERS");
-  await expect(right.getByRole("checkbox")).toHaveCount(7);
+  await expect(right.getByRole("checkbox")).toHaveCount(9);
+  await expect(right.getByLabel("Point cloud B")).toBeDisabled();
+  await expect(right.getByLabel("Point cloud B")).not.toBeChecked();
+  await expect(right.getByLabel("Point cloud A")).not.toBeChecked();
   for (const [name, checked] of [
     ["K4ABT joints", true],
     ["SKEL joints", true],
@@ -610,6 +639,113 @@ test("Skeleton display follows Keypoints display and owns all fitting requests a
   await expect(page.getByRole("img", { name: /Original RGB/ })).toHaveCount(0);
 });
 
+test("dual cloud layers share one selected-body read and clear stale points after seeking", async ({
+  page,
+}) => {
+  await setup(page);
+  const [dual] = dualSources;
+  const requests: Record<string, string>[] = [];
+  const a = {
+    frame_id: 91,
+    body_id: 0,
+    timestamp_usec: 5000,
+    points_mm: [-400, 300, 1800],
+  };
+  const b = {
+    frame_id: 80,
+    body_id: 14,
+    timestamp_usec: 1234,
+    points_mm: [400, 300, 1800],
+  };
+  await page.route("**/api/v1/skeletons/point-cloud?*", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("GET");
+    requests.push(Object.fromEntries(new URL(request.url()).searchParams));
+    return route.fulfill({
+      json: { ...capture, keypoints_sha256: dual.digest, views: { a, b } },
+    });
+  });
+  await page
+    .getByRole("combobox", { name: "Keypoint JSON" })
+    .selectOption(dual.item.id);
+  await loadedRgb(page, 91);
+  const cloudA = page.getByLabel("Point cloud A");
+  const cloudB = page.getByLabel("Point cloud B");
+  await expect(cloudB).toBeEnabled();
+  await cloudA.check();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Choose a body" }),
+  ).toBeVisible();
+  expect(requests).toEqual([]);
+  await page
+    .getByRole("combobox", { name: "Body", exact: true })
+    .selectOption("0");
+  const canvas = page.getByRole("img", { name: /3D body keypoints/ });
+  const pixels = () =>
+    canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+  await expect
+    .poll(() => requests)
+    .toEqual([
+      {
+        directory: "outputs",
+        path: dual.item.path,
+        keypoints_sha256: dual.digest,
+        frame_id: "91",
+        body_id: "0",
+      },
+    ]);
+  const status = page
+    .getByRole("complementary", { name: "Skeleton results" })
+    .getByRole("status");
+  await expect(status).toHaveCount(0);
+  const onlyA = await pixels();
+  await cloudB.check();
+  await expect.poll(pixels).not.toBe(onlyA);
+  const both = await pixels();
+  await cloudA.uncheck();
+  await expect.poll(pixels).not.toBe(both);
+  expect(await pixels()).not.toBe(onlyA);
+  expect(requests).toHaveLength(1);
+  await page.getByRole("button", { name: "Next frame" }).click();
+  await page
+    .getByRole("combobox", { name: "Body", exact: true })
+    .selectOption("7");
+  await expect(status).toContainText(
+    "Point cloud does not match this frame and body",
+  );
+  expect(requests.at(-1)).toMatchObject({ frame_id: "105", body_id: "7" });
+  await cloudB.uncheck();
+  await expect(status).toHaveCount(0);
+});
+
+test("a saved fit loads camera A points on demand from its own source", async ({
+  page,
+}) => {
+  await setup(page);
+  await fitButton(page).click();
+  const canvas = page.getByTestId("skeleton-fit-canvas");
+  await expect(canvas).toBeVisible();
+  const pixels = () =>
+    canvas.evaluate((node) => (node as HTMLCanvasElement).toDataURL());
+  const original = await pixels();
+  await page.route("**/api/v1/skeletons/point-cloud?*", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get("path")).toBe(run.keypoints_file);
+    expect(query.get("keypoints_sha256")).toBe(run.keypoints_sha256);
+    return route.fulfill({
+      json: {
+        ...capture,
+        views: { a: { ...capture, points_mm: [350, -750, 1850] } },
+      },
+    });
+  });
+  const toggle = page.getByLabel("Point cloud A");
+  await toggle.check();
+  await expect.poll(pixels).not.toBe(original);
+  await toggle.uncheck();
+  await expect.poll(pixels).toBe(original);
+});
+
 test("layer choices persist across preview, saved fit and source changes without moving the controls", async ({
   page,
 }) => {
@@ -641,7 +777,7 @@ test("layer choices persist across preview, saved fit and source changes without
     timeout: 15000,
   });
   await expect(exportFit).toBeEnabled();
-  await expect(layers.getByRole("checkbox")).toHaveCount(7);
+  await expect(layers.getByRole("checkbox")).toHaveCount(9);
   expect(await boxes()).toEqual(initial);
   const legend = page.locator(".scene-legend");
   await expect(legend).toContainText("Residuals");
@@ -906,6 +1042,86 @@ for (const { item, media, digest } of dualSources) {
     ]);
   });
 }
+
+for (const accepted of [true, false]) {
+  test(`local refinement reports the ${accepted ? "refined" : "retained"} fit separately from surface errors`, async ({
+    page,
+  }) => {
+    const { state, select, complete } = await setup(page);
+    state.surfaceAccepted = accepted;
+    await select();
+    const strategy = page.getByRole("combobox", { name: "Strategy" });
+    await strategy.selectOption("local_point_cloud");
+    await page.getByRole("button", { name: "Fit skeleton" }).click();
+    await expect(
+      page.getByRole("button", { name: "Cancel fit" }),
+    ).toBeVisible();
+    await expect(strategy).toBeDisabled();
+    expect(state.submissions).toEqual([
+      {
+        path,
+        frame_id: capture.frame_id,
+        body_id: capture.body_id,
+        keypoints_sha256: digest,
+        fit_strategy: "local_point_cloud",
+        ...template,
+      },
+    ]);
+    await complete();
+    const entry = fitButton(page, completed.id);
+    await expect(entry).toContainText("Local cloud");
+    await expect(fitQuality(page)).toContainText("RMSE 2.00 mm");
+    await fitQuality(page).click();
+    const dialog = qualityDialog(page);
+    await expect(
+      dialog.getByRole("heading", { name: "Local point cloud refinement" }),
+    ).toBeVisible();
+    await expect(dialog).toContainText(
+      accepted ? "Refinement accepted" : "Keypoint fit retained",
+    );
+    await expect(dialog).toContainText(
+      `Views A · Weighted joint RMSE ${accepted ? "1.75" : "1.50"} mm → 1.50 mm`,
+    );
+    const surface = dialog.getByRole("table", {
+      name: "Surface RMSE in millimeters",
+    });
+    await expect(
+      surface.getByRole("row", { name: /All regions/ }).getByRole("cell"),
+    ).toHaveText([
+      "120",
+      "10.00",
+      accepted ? "8.00" : "10.00",
+      accepted ? "-2.00" : "0.00",
+    ]);
+    await expect(
+      surface.getByRole("row", { name: /Left forearm/ }),
+    ).toContainText("40");
+    await page.keyboard.press("Escape");
+    await fitButton(page).click();
+    await fitQuality(page).click();
+    await expect(dialog).not.toContainText("Local point cloud refinement");
+  });
+}
+
+test("missing depth data reports the backend error and leaves Keypoints available", async ({
+  page,
+}) => {
+  const { select } = await setup(page);
+  await page.route("**/api/v1/jobs/skeleton?*", (route) =>
+    route.fulfill({ status: 422, json: { detail: "Point cloud unavailable" } }),
+  );
+  await select();
+  const strategy = page.getByRole("combobox", { name: "Strategy" });
+  await strategy.selectOption("local_point_cloud");
+  await page.getByRole("button", { name: "Fit skeleton" }).click();
+  await expect(
+    page.getByRole("region", { name: "SKEL fit" }).getByRole("alert"),
+  ).toContainText("Point cloud unavailable");
+  await strategy.selectOption("keypoints");
+  await expect(
+    page.getByRole("button", { name: "Fit skeleton" }),
+  ).toBeEnabled();
+});
 
 test("a fit uses its directory name for display, mesh loading and JSON export", async ({
   page,

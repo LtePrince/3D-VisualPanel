@@ -8,7 +8,12 @@ import {
   type SetStateAction,
 } from "react";
 import type { Body, Recording, Settings } from "@/types/results";
-import type { FloorDisplay } from "@/lib/visualization/point-cloud";
+import type { SkeletonClouds } from "@/types/skeleton";
+import {
+  pointInCloudFrame,
+  type FloorDisplay,
+} from "@/lib/visualization/point-cloud";
+import { drawSkeletonClouds } from "@/lib/visualization/skeleton-cloud";
 import styles from "./SkeletonScene.module.css";
 import {
   project,
@@ -31,6 +36,7 @@ function projectionHeight(canvas: HTMLCanvasElement): number {
 export function SkeletonScene({
   recording,
   body,
+  clouds,
   floor,
   view: camera,
   onView,
@@ -41,6 +47,7 @@ export function SkeletonScene({
 }: {
   recording: Recording;
   body: Body | undefined;
+  clouds?: SkeletonClouds;
   floor: FloorDisplay | null;
   view: SceneView;
   onView: Dispatch<SetStateAction<SceneView>>;
@@ -88,6 +95,10 @@ export function SkeletonScene({
     ctx.fillStyle = token("--scene");
     ctx.fillRect(0, 0, w, h);
     if (settings.showGrid) drawGrid(floor?.center, 1.5);
+    if (clouds)
+      drawSkeletonClouds(ctx, clouds, (point) =>
+        at(pointInCloudFrame(point, floor?.frame ?? null)),
+      );
     if (body) {
       const points = body.positions.map(at);
       if (settings.showBones)
@@ -120,7 +131,16 @@ export function SkeletonScene({
     ctx.font = "12px ui-monospace, monospace";
     ctx.lineWidth = 1.4;
     drawAxes([w - 62, h - 48], 200, 4);
-  }, [body, projection, floor, joint, recording.edges, settings, visible]);
+  }, [
+    body,
+    clouds,
+    projection,
+    floor,
+    joint,
+    recording.edges,
+    settings,
+    visible,
+  ]);
   useEffect(() => {
     draw();
     const observer = new ResizeObserver(draw);
@@ -263,25 +283,26 @@ export function SkeletonScene({
           {floor ? "CALIBRATED FLOOR" : "DEPTH CAMERA"}{" "}
           <span>· mm · {recording.coordinates.scale.toUpperCase()}</span>
         </div>
-        {(!body ||
-          !anyVisible ||
-          (!settings.showBones && !settings.showPoints)) && (
-          <div className="scene-empty">
-            <span className="empty-cross">＋</span>
-            <strong>
-              {!body
-                ? status === "missing_depth"
-                  ? "Depth capture unavailable"
-                  : "No body detected"
-                : "Keypoints hidden"}
-            </strong>
-            <span>
-              {!body
-                ? "No skeleton for this frame."
-                : "Adjust display settings to reveal points."}
-            </span>
-          </div>
-        )}
+        {!clouds &&
+          (!body ||
+            !anyVisible ||
+            (!settings.showBones && !settings.showPoints)) && (
+            <div className="scene-empty">
+              <span className="empty-cross">＋</span>
+              <strong>
+                {!body
+                  ? status === "missing_depth"
+                    ? "Depth capture unavailable"
+                    : "No body detected"
+                  : "Keypoints hidden"}
+              </strong>
+              <span>
+                {!body
+                  ? "No skeleton for this frame."
+                  : "Adjust display settings to reveal points."}
+              </span>
+            </div>
+          )}
         <div className="scene-hint">
           Drag to orbit <span>·</span> Shift + drag to pan <span>·</span> Scroll
           to zoom

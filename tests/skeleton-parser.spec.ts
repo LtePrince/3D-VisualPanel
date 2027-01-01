@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "@playwright/test";
 import { readKeypointSource } from "../src/lib/api/client";
 import { startSkeletonFit } from "../src/lib/api/skeleton";
+import { readSkeletonClouds } from "../src/lib/api/skeleton-cloud";
 import { DEFAULT_SETTINGS } from "../src/lib/config";
 import { parseRecording } from "../src/lib/results/parse";
 import {
@@ -15,7 +16,7 @@ import type { Resource } from "../src/types/resources";
 import type { Point3 } from "../src/types/results";
 import type { SkeletonFit, SkeletonRun } from "../src/types/skeleton";
 import { floorReference } from "./fixtures/floor-reference";
-import { enhancedFit } from "./fixtures/skeleton-fit";
+import { enhancedFit, localFit } from "./fixtures/skeleton-fit";
 
 const source: Resource = {
   id: "source",
@@ -321,6 +322,11 @@ test("dual snapshots and keypoints use the master frame of the matching session"
     resolveRgbSource([media], parseSkeletonFit(fit, run), null, 0),
     expected,
   );
+  const refined = localFit(fit);
+  const localRun = { ...run, fit_strategy: refined.fit_strategy };
+  assert.deepEqual(parseSkeletonFit(refined, localRun), refined);
+  refined.quality.surface.views = ["b"];
+  assert.deepEqual(parseSkeletonFit(refined, localRun), refined);
   assert.equal(
     resolveRgbSource([{ ...media, calibration_id: null }], null, parsed, 1),
     null,
@@ -376,6 +382,66 @@ test("SKEL history requires complete, distinct runs and immutable source identit
     { keypoints_file: "other.json" },
   ])
     assert.throws(() => parseSkeletonFit(fit, { ...run, ...mismatch }));
+});
+
+test("local refinement requires matching v2 surface diagnostics and an enabled strategy", () => {
+  const fit = localFit(manifest());
+  const localRun = { ...run, fit_strategy: fit.fit_strategy };
+  const items = [run, { ...localRun, id: "refined" }];
+  assert.deepEqual(parseSkeletonRuns({ items }), items);
+  for (const invalid of ["depth_point_cloud", null, "other"])
+    assert.throws(() =>
+      parseSkeletonRuns({ items: [{ ...run, fit_strategy: invalid }] }),
+    );
+  assert.deepEqual(parseSkeletonFit(fit, localRun), fit);
+  const retained = localFit(manifest(), false);
+  assert.deepEqual(parseSkeletonFit(retained, localRun), retained);
+  assert.throws(() => parseSkeletonFit(fit, run));
+  assert.throws(() =>
+    parseSkeletonFit({ ...fit, fit_strategy: "keypoints" }, run),
+  );
+  for (const base of [manifest(), enhancedFit(manifest())])
+    assert.throws(() =>
+      parseSkeletonFit({ ...base, fit_strategy: fit.fit_strategy }, localRun),
+    );
+
+  const { surface } = fit.quality;
+  const [region] = surface.regions;
+  for (const fields of [
+    { accepted: 1 },
+    { views: [] },
+    { views: ["b"] },
+    { views: ["a", "a"] },
+    { keypoint_rmse_mm: NaN },
+    { before_rmse_mm: Infinity },
+    { after_rmse_mm: -1 },
+    { after_rmse_mm: surface.before_rmse_mm + 1 },
+    { accepted: false, after_rmse_mm: surface.before_rmse_mm - 1 },
+    { correspondence_count: 0 },
+    { correspondence_count: 121 },
+    { regions: [] },
+    {
+      regions: [
+        { ...region, count: 60 },
+        { ...region, count: 60 },
+      ],
+    },
+    { regions: [{ ...region, count: 120, name: " " }] },
+    { regions: [{ ...region, count: 120, after_rmse_mm: NaN }] },
+    { regions: [{ ...region, count: 120, before_rmse_mm: -1 }] },
+    {
+      regions: [
+        { ...region, count: 120 },
+        { ...region, name: "Other", count: 0 },
+      ],
+    },
+  ]) {
+    const quality = { ...fit.quality, surface: { ...surface, ...fields } };
+    assert.throws(
+      () => parseSkeletonFit({ ...fit, quality }, localRun),
+      /surface/,
+    );
+  }
 });
 
 test("v2 reads shape and solver diagnostics without changing the manifest", () => {
@@ -547,6 +613,47 @@ test("SKEL rejects unsafe geometry, mappings, diagnostics and artifact paths", (
   }
 });
 
+test("cloud reads validate A's identity and finite XYZ triples from each camera", async () => {
+  const original = globalThis.fetch;
+  const selection = { ...capture, path: source.path };
+  const a = { ...capture, points_mm: [1, 2, 3] };
+  const b = {
+    frame_id: 1,
+    body_id: 9,
+    timestamp_usec: 45,
+    points_mm: [4, 5, 6],
+  };
+  const read = (data: unknown) => {
+    globalThis.fetch = async () => Response.json(data);
+    return readSkeletonClouds(
+      DEFAULT_SETTINGS,
+      selection,
+      new AbortController().signal,
+    );
+  };
+  try {
+    const cloud = await read({ ...capture, views: { a, b } });
+    assert.deepEqual(cloud.a, new Float32Array(a.points_mm));
+    assert.deepEqual(cloud.b, new Float32Array(b.points_mm));
+    assert.equal((await read({ ...capture, views: { a } })).b, undefined);
+    for (const invalid of [
+      { keypoints_sha256: "b".repeat(64) },
+      { timestamp_usec: capture.timestamp_usec + 1 },
+      { views: { a: { ...a, frame_id: 2 } } },
+      { views: { a: { ...a, body_id: 1 } } },
+      { views: { a: { ...a, points_mm: [1, 2] } } },
+      { views: { a, b: { ...b, points_mm: [1e100, 1, 1] } } },
+      { views: { a, b: { ...b, points_mm: Array(18001 * 3).fill(1) } } },
+    ])
+      await assert.rejects(
+        read({ ...capture, views: { a, b }, ...invalid }),
+        /point cloud/i,
+      );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("fingerprinted reads reject weak and legacy ETags, submission requires 202", async () => {
   const original = globalThis.fetch;
   const digest = '"' + capture.keypoints_sha256 + '"';
@@ -566,11 +673,14 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
         etag === digest ? capture.keypoints_sha256 : null,
       );
     }
-    for (const [status, strategy] of [
-      [200, "keypoints"],
-      [202, "keypoints"],
-      [202, undefined],
-      [202, "local_point_cloud"],
+    for (const [status, requested, strategy] of [
+      [200, "keypoints", "keypoints"],
+      [202, "keypoints", "keypoints"],
+      [202, "keypoints", undefined],
+      [202, "keypoints", "local_point_cloud"],
+      [202, "local_point_cloud", "local_point_cloud"],
+      [202, "local_point_cloud", "keypoints"],
+      [202, "local_point_cloud", undefined],
     ] as const) {
       globalThis.fetch = async (_, options) => {
         assert.deepEqual(JSON.parse(String(options?.body)), {
@@ -578,7 +688,7 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
           frame_id: 91,
           body_id: 0,
           keypoints_sha256: capture.keypoints_sha256,
-          fit_strategy: "keypoints",
+          fit_strategy: requested,
           version: run.version,
           gender: run.gender,
         });
@@ -597,12 +707,9 @@ test("fingerprinted reads reject weak and legacy ETags, submission requires 202"
         DEFAULT_SETTINGS,
         { path: source.path, ...capture },
         run,
-        "keypoints",
+        requested,
       );
-      if (
-        status === 202 &&
-        (strategy === "keypoints" || strategy === undefined)
-      )
+      if (status === 202 && (strategy ?? "keypoints") === requested)
         assert.equal((await request).id, run.id);
       else await assert.rejects(request, /Unexpected SKEL job/);
     }

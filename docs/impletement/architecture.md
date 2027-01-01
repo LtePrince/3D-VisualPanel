@@ -60,6 +60,7 @@ src/
 ├── hooks/
 │   ├── useKeypointSources.ts       # File selection and loading for both viewers
 │   ├── useSkeletonFit.ts           # Fit selection, tasks and saved results
+│   ├── useSkeletonClouds.ts        # Shared A/B point-cloud request and visibility
 │   ├── useMeshLayer.ts             # Mesh transfer, decoding worker and layer cleanup
 │   ├── useRgbPreview.ts            # Saved-frame and camera preview lifecycles
 │   ├── usePlayback.ts              # Timestamp-based keypoint playback
@@ -89,6 +90,7 @@ src/
     ├── resources.ts                # Resource size formatting
     ├── api/
     │   ├── skeleton.ts             # Template discovery, submission and artifacts
+    │   ├── skeleton-cloud.ts       # Capture identity and XYZ sample validation
     │   ├── client.ts               # Resource/task requests and transfers
     │   ├── jobs.ts                 # Capture, inference and calibration operations
     │   ├── preview.ts              # Preview URLs and JPEG requests
@@ -108,6 +110,7 @@ src/
     ├── visualization/
     │   ├── scene-canvas.ts          # Shared grid, axes and drawing primitives
     │   ├── skeleton-fit.ts         # Anatomical view headings, projection and picking
+    │   ├── skeleton-cloud.ts       # Camera A and B point overlays
     │   ├── skel-mesh.ts            # WebGL2 wireframes and renderer selection
     │   ├── skel-mesh-cpu.ts        # Software depth testing and Canvas2D output
     │   ├── coordinates.ts          # Common projection and presets
@@ -146,9 +149,9 @@ The selected capture drives each viewer's scene and timeline. Keypoints display 
 
 **Submission.** `getSkeletonSelection` in `lib/results/skeleton.ts` requires the original capture ID, a supported PDSE source, the digest and a body with confidence and validity data. Previewing the first person in a multi-person frame leaves the body selector empty. `SkeletonFitPanel` uses the templates returned by `GET /api/v1/capabilities`. An empty list and a request failure have separate messages. **Refresh** retries discovery and reloads the saved fits.
 
-`useSkeletonFit` submits the path, digest, frame and body IDs, gender, version and `fit_strategy` to `POST /api/v1/jobs/skeleton`. **Strategy** defaults to **Keypoints** (`keypoints`), the only enabled choice. For dual results the request identifies the fused observation in `frames[].bodies` by camera A’s recorded `frame_id` and `body_id`. The shared single-frame solver skips fusion and point-cloud loading.
+`useSkeletonFit` submits the path, digest, frame and body IDs, gender, version and `fit_strategy` to `POST /api/v1/jobs/skeleton`. **Strategy** defaults to **Keypoints** (`keypoints`). **Local point cloud** (`local_point_cloud`) adds a pose refinement step with fixed shape. **Direct depth fitting** stays disabled. For dual results the request identifies the fused observation in `frames[].bodies` by camera A’s recorded `frame_id` and `body_id`. Both strategies reuse the saved joints. Only local refinement requires point-cloud data.
 
-`useSkeletonFit` checks the HTTP 202 response and tracks the worker through `useJobs`. Changing the source, frame or body clears the choice while keeping an active job cancellable. A late response cannot override a newer choice. Automatic opening requires the completed job’s `skeleton_id`, template, digest, frame, timestamp and body to match.
+`useSkeletonFit` checks the HTTP 202 response and tracks the worker through `useJobs`. Changing the source, frame or body clears the choice while keeping an active job cancellable. A late response cannot override a newer choice. Automatic opening requires the completed job’s `skeleton_id`, strategy, template, digest, frame, timestamp and body to match. A missing strategy on legacy jobs and results defaults to `keypoints`.
 
 **Saved results.** `GET /api/v1/skeletons` returns the directory’s history across sources. New fits report `fit_strategy` in the job, the list entry and the top level of `result.json`. Dual fits retain `input.rig`, `input.pair_index` and any embedded floor reference for preview. `lib/results/skeleton.ts` validates each summary, then checks the selected `result.json` against that summary, the joint tree, observation, parameters, mapping and residuals. The number of active mappings and residuals must match `constraint_count`. PDSE decides which joints qualify for fitting.
 
@@ -158,11 +161,15 @@ A manually selected result shares the timeline only when the digest, capture ID,
 
 V2 validates the estimate or zero-template fallback, segment data, signed shoulder width and midpoint diagnostics, angular errors and stage summaries. Angular observations stay separate from position mappings and their aggregate errors. The 46 named pose indices must partition into active and frozen sets with a reason for each frozen index. The original manifest remains intact for export.
 
+Local refinement requires a v2 `quality.surface` report with unique view IDs, finite nonnegative errors and distinct regions whose positive counts sum to `correspondence_count`. The dialog compares `surface.keypoint_rmse_mm` with `quality.after.weighted_rmse_mm` for weighted joint agreement. Surface errors use `before_rmse_mm` and `after_rmse_mm` overall and per region. If `accepted` is false the saved pose is the original keypoint fit.
+
 Only the v3 `HEAD` → `head` residual can include `head_alignment`. Its errors and XYZ residual use `target_mm`, which also anchors the residual line. Selection still highlights `observed_mm` and `fitted_mm`. The report displays the saved `offset_mm`, `raw_error_after_mm` and SDK `landmarks`. Other rows use `observed_mm` as the target.
 
 `SkeletonFitInspector` keeps the final position RMSE button and local open state at the bottom of the input panel. It mounts `SkeletonFitDialog` on demand. The native modal keeps its header visible while the report scrolls, and restores focus on close. Changing the selected run resets the inspector. The report reads validated values from the selected fit without further requests. It formats the difference between each pair of before/after errors and leaves unavailable legacy details blank.
 
 **RGB comparison.** `lib/results/skeleton.ts` checks the original capture ID for both fitting and preview. A frame without a detected body can still have an RGB image. `resolveRgbSource` uses the saved fit or current recording to find an exact path, a matching dual session ID or a unique filename of the same kind. PDSE checks the frame ID, timestamp and calibration ID. `lib/api/preview.ts` builds image URLs and checks JPEG responses. `useRgbPreview` delays reads while scrubbing and releases the image when the capture changes, playback starts or the panel closes. `useRecordingPreview` manages live camera refresh and photo expiry. The components handle display, resizing and retry controls.
+
+**Point-cloud overlays.** `useSkeletonClouds` shares one on-demand `GET /api/v1/skeletons/point-cloud` request across the enabled views. The request identifies the current or saved observation by `directory`, `path`, `keypoints_sha256`, `frame_id` and `body_id`. Playback and selection changes clear stale samples. The client checks the digest and A’s capture identity, accepts B’s own IDs and timestamp, and reads flat XYZ triples in millimeters. Both cameras use A’s depth axes and the same floor and screen transforms as the joints. Layer visibility is independent of fitting.
 
 **Rendering.** `SkeletonFitScene` loads on demand and manages mesh rendering. `useMeshLayer` fetches each enabled mesh via `lib/api/skeleton.ts` and sends it to an OBJ worker for decoding. A change of fit, directory or layer visibility cancels the previous transfer, terminates the worker and removes the old mesh. Switching renderers reuses decoded meshes without another download.
 

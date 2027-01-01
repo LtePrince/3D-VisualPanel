@@ -1,4 +1,5 @@
 import { isDualSession, type Resource } from "../../types/resources";
+import { skeletonFitStrategies } from "../../types/skeleton";
 import type { Recording } from "@/types/results";
 import type {
   JointResidual,
@@ -18,6 +19,9 @@ const text = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 const digest = (v: unknown): v is string => text(v) && /^[0-9a-f]{64}$/.test(v);
 const nonnegative = (v: number) => Number.isFinite(v) && v >= 0;
 const positive = (v: number) => Number.isFinite(v) && v > 0;
+const supportedStrategy = (value: unknown) =>
+  value === undefined ||
+  skeletonFitStrategies.some((item) => item.enabled && item.value === value);
 const integer = (v: number) => Number.isSafeInteger(v) && v >= 0;
 const fixed = <T>(
   values: T[],
@@ -186,7 +190,7 @@ export function parseSkeletonRuns(raw: unknown): SkeletonRun[] {
     items.some(
       (run) =>
         !isSkeletonTemplate(run) ||
-        (run.fit_strategy !== undefined && run.fit_strategy !== "keypoints") ||
+        !supportedStrategy(run.fit_strategy) ||
         !text(run.id) ||
         run.id.startsWith(".") ||
         /[/\\]/.test(run.id) ||
@@ -239,6 +243,49 @@ function validateSkeleton(s: SkeletonFit["skeleton"]) {
     !fixed(s.joint_orientations, 24, (m) => fixed(m, 3, point))
   )
     throw Error("Invalid SKEL joints or topology.");
+}
+
+function validateSurface(fit: SkeletonFit) {
+  if (fit.fit_strategy !== "local_point_cloud") {
+    if ("surface" in fit.quality)
+      throw Error("Unexpected surface diagnostics for a keypoint fit.");
+    return;
+  }
+  const surface =
+    fit.schema_version === "pdse.skeleton.v2" && fit.quality.surface;
+  if (
+    !surface ||
+    typeof surface.accepted !== "boolean" ||
+    !Array.isArray(surface.views) ||
+    !surface.views.length ||
+    !surface.views.every(
+      (v) => v === "a" || (v === "b" && fit.input.camera_mode === "dual"),
+    ) ||
+    new Set(surface.views).size !== surface.views.length ||
+    !integer(surface.correspondence_count) ||
+    !surface.correspondence_count ||
+    ![
+      surface.before_rmse_mm,
+      surface.after_rmse_mm,
+      surface.keypoint_rmse_mm,
+    ].every(nonnegative) ||
+    surface.after_rmse_mm > surface.before_rmse_mm ||
+    (!surface.accepted && surface.after_rmse_mm !== surface.before_rmse_mm) ||
+    !Array.isArray(surface.regions) ||
+    !surface.regions.every(
+      (region) =>
+        text(region?.name) &&
+        integer(region.count) &&
+        region.count > 0 &&
+        nonnegative(region.before_rmse_mm) &&
+        nonnegative(region.after_rmse_mm),
+    ) ||
+    new Set(surface.regions.map((r) => r.name)).size !==
+      surface.regions.length ||
+    surface.regions.reduce((total, r) => total + r.count, 0) !==
+      surface.correspondence_count
+  )
+    throw Error("Invalid SKEL surface diagnostics.");
 }
 
 function validateQuality(fit: SkeletonFit) {
@@ -438,6 +485,7 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
     (fit?.schema_version !== "pdse.skeleton.v1" &&
       fit?.schema_version !== "pdse.skeleton.v2") ||
     fit.status !== "completed" ||
+    !supportedStrategy(fit.fit_strategy) ||
     (fit.fit_strategy ?? "keypoints") !== (run.fit_strategy ?? "keypoints") ||
     !camera(fit.coordinates) ||
     fit.coordinates.floor_applied !== false ||
@@ -486,6 +534,7 @@ export function parseSkeletonFit(raw: unknown, run: SkeletonRun): SkeletonFit {
   validateShape(fit);
   validateOptimization(fit);
   validateQuality(fit);
+  validateSurface(fit);
   if (fit.floor_calibration !== null)
     parseFloorReference(fit.floor_calibration);
   return fit;
