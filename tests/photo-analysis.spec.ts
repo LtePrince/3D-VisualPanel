@@ -538,6 +538,77 @@ test("posture uses a selected saved fit without masks and clears stale measureme
   expect(state.posts).toEqual([]);
 });
 
+test("posture selects dual photo and video fits by strategy, while back analysis excludes both", async ({
+  page,
+}) => {
+  const { state } = await setup(page);
+  const dual = (kind: "photo" | "video", name: string): Resource => ({
+    ...resource(kind, name),
+    kind,
+    camera_mode: "dual",
+    path: root + kind + "s/" + name,
+    frames: 3,
+  });
+  const photos = dual("photo", "standing_dual_1080p_NFOV_UNBINNED-12345678");
+  const video = dual("video", "walk_dual_1080p_NFOV_UNBINNED_15fps-87654321");
+  state.items.push(photos, video, resource("video", "walk.mkv"));
+  // A sequence of photo pairs also uses the recording timeline.
+  const base: PostureFit = {
+    ...savedFit,
+    input_type: "rgbd_recording",
+    source_file: photos.path,
+  };
+  const fits: PostureFit[] = [
+    { ...base, id: "pose-skeleton-01", fit_strategy: "keypoints" },
+    { ...base, id: "pose-skeleton-02", fit_strategy: "local_point_cloud" },
+    { ...base, source_file: video.path, id: "walk-skeleton-03" },
+  ];
+  const requests: string[] = [];
+  await page.route("**/api/v1/skeletons?*", (route) =>
+    route.fulfill({ json: { items: fits } }),
+  );
+  await page.route("**/api/v1/analyses/posture?*", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("GET");
+    const id = new URL(request.url()).searchParams.get("skeleton_id")!;
+    requests.push(id);
+    return route.fulfill({
+      json: postureReport(fits.find((fit) => fit.id === id)!),
+    });
+  });
+  await page.goto("/analysis");
+  const method = page.getByLabel("Analysis method");
+  const kind = page.getByLabel("Input type");
+  const fit = page.getByLabel("SKEL fit", { exact: true });
+  await method.selectOption("posture");
+  for (const [media, target] of [
+    [photos, fits[1]],
+    [video, fits[2]],
+  ] as const) {
+    await kind.selectOption(media.kind);
+    const source = page.getByLabel("RGBD " + media.kind);
+    await source.selectOption({ label: "DUAL · " + media.name });
+    await expect(source).toHaveValue(media.path);
+    await expect(fit.locator("option")).toHaveText(
+      media === photos
+        ? [/· Keypoints ·.* · 01$/, /· Local point cloud ·.* · 02$/]
+        : [/· Keypoints ·.* · 03$/],
+    );
+    await fit.selectOption(target.id);
+    await page.getByRole("button", { name: "Analyze posture" }).click();
+    await expect(page.getByText("completed · 3 / 4 groups")).toBeVisible();
+  }
+  expect(requests).toEqual([fits[1].id, fits[2].id]);
+  await method.selectOption("back");
+  await expect(page.getByLabel("RGBD video").locator("option")).toHaveText([
+    "walk.mkv",
+  ]);
+  await kind.selectOption("photo");
+  await expect(page.getByLabel("RGBD photo").locator("option")).toHaveText([
+    photo.name,
+  ]);
+});
+
 test("analysis previews reject invalid nested render data", () => {
   expect(() =>
     analysisParsers["mask-preview.json"]({

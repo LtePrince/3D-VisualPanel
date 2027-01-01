@@ -176,7 +176,9 @@ Clothing and occlusion affect the visible surface. The estimated line cannot est
 
 ### 6.2 Standing Posture
 
-**Posture analysis** lists completed SKEL fits matching the selected photo or video by input type and exact source path, newest first. A complete fit keeps its source selectable even when the original capture is offline. Hidden resources stay hidden. **SKEL fit** identifies the frame, body, gender template, version and fit ID suffix. Select a standing frame and click **Analyze posture**. A missing fit disables the action.
+**Posture analysis** includes single-camera and **DUAL** sources. Both a single synchronized photo pair and a sequence of pairs appear under **Photo**. **Back analysis** lists only single-camera sources.
+
+Posture analysis lists completed SKEL fits matching the selected photo or video by input type and exact source path, newest first. A complete fit keeps its source selectable even when the original capture is offline. Hidden resources stay hidden. **SKEL fit** identifies the frame, body, strategy (**Keypoints** or **Local point cloud**), gender template, version and fit ID suffix. Select a standing frame and click **Analyze posture**. A missing fit disables the action.
 
 Selecting **Posture analysis** immediately shows all seven measurement rows in four groups. Missing values display `-` and measured zeros remain numeric. Changing the fit resets the values to `-`.
 

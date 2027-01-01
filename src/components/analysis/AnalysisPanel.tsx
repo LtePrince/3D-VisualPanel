@@ -7,7 +7,8 @@ import { useJobs } from "@/hooks/useJobs";
 import { useAnalysisRequest } from "@/hooks/useAnalysisRequest";
 import { listPostureFits } from "@/lib/api/analysis";
 import type { PostureFit } from "@/types/analysis";
-import { jobActive } from "@/types/resources";
+import { isDualSession, jobActive } from "@/types/resources";
+import { skeletonFitStrategies } from "@/types/skeleton";
 import { AnalysisWorkflow } from "./AnalysisWorkflow";
 import { PostureWorkflow } from "./PostureWorkflow";
 import { PageHeading } from "@/components/layout/PageHeading";
@@ -17,6 +18,14 @@ import {
   type AnalysisMethod,
   type AnalysisSourceKind,
 } from "./AnalysisSourceSelector";
+
+function fitLabel(fit: PostureFit) {
+  const strategy = skeletonFitStrategies.find(
+    (item) => item.value === (fit.fit_strategy ?? "keypoints"),
+  );
+  const suffix = fit.id.split("-skeleton-").pop();
+  return `Frame ${fit.frame_id} · Body ${fit.body_id} · ${strategy?.label} · ${fit.gender} · v${fit.version} · ${suffix}`;
+}
 
 export function AnalysisPanel() {
   const { settings, ready } = useSettings();
@@ -46,19 +55,19 @@ function AnalysisWorkspace() {
   const posture = method === "posture";
   const workflowError = posture ? history.error : jobState.error;
   const loading = library.loading || (posture && history.loading);
-  const resources = library.singleCameraMedia.filter(
-    (resource) => resource.kind === kind,
-  );
-  const fits = (history.data ?? []).filter(
-    (fit) =>
-      fit.input_type === (kind === "photo" ? "rgbd_photo" : "rgbd_recording"),
-  );
+  const media = posture ? library.media : library.singleCameraMedia;
+  const resources = media.filter((resource) => resource.kind === kind);
+  const sources = resources.map((item) => ({
+    path: item.path,
+    name: isDualSession(item) ? `DUAL · ${item.name}` : item.name,
+  }));
+  const fits = history.data ?? [];
+  const inputType = kind === "photo" ? "rgbd_photo" : "rgbd_recording";
   // A complete saved fit can outlive its capture. Keep hidden sources hidden.
-  const sources: { path: string; name: string }[] = [...resources];
   if (posture) {
     const known = new Set(library.items.map((item) => item.path));
-    for (const { source_file: path } of fits) {
-      if (!known.has(path)) {
+    for (const { source_file: path, input_type } of fits) {
+      if (input_type === inputType && !known.has(path)) {
         known.add(path);
         sources.push({ path, name: path.split(/[\\/]/).pop() || path });
       }
@@ -67,9 +76,21 @@ function AnalysisWorkspace() {
   const selected =
     sources.find((item) => item.path === paths[kind]) ?? sources[0] ?? null;
   const source = resources.find((item) => item.path === selected?.path) ?? null;
-  const matched = matchAnalysisResources(source, library.visible);
-  const candidates = fits.filter((fit) => fit.source_file === selected?.path);
+  // PDSE encodes a sequence of synchronized photo pairs as a recording.
+  const photoSequence =
+    source?.camera_mode === "dual" &&
+    kind === "photo" &&
+    (source.frames ?? 0) > 1;
+  const candidates = fits.filter(
+    (fit) =>
+      fit.source_file === selected?.path &&
+      fit.input_type === (photoSequence ? "rgbd_recording" : inputType),
+  );
   const fit = candidates.find((item) => item.id === fitId) ?? candidates[0];
+  const matched = matchAnalysisResources(
+    posture ? null : source,
+    library.visible,
+  );
   const locked =
     !posture &&
     jobState.jobs.some(
@@ -142,8 +163,7 @@ function AnalysisWorkspace() {
               )}
               {candidates.map((item) => (
                 <option key={item.id} value={item.id} title={item.id}>
-                  Frame {item.frame_id} · Body {item.body_id} · {item.gender} ·
-                  v{item.version} · {item.id.split("-skeleton-").pop()}
+                  {fitLabel(item)}
                 </option>
               ))}
             </select>
